@@ -14,6 +14,15 @@
 .all-day-event span,.month-event span{min-width:0}
 .now-line{z-index:0}
 .mobile-week{display:none}
+/* Preserve native touch inertia; visual feedback never changes the scroll geometry. */
+.week-shell,.month-shell{overflow-anchor:none;scrollbar-gutter:stable}
+.week-shell:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.period{flex-wrap:wrap}
+.period-title{min-width:0}
+.date-nav{flex-shrink:0}
+.google-state{min-width:44px}
+.event:focus-visible,.all-day-event:focus-visible{z-index:4;outline-offset:-2px}
+@media(hover:hover){.event{transition:filter .16s,box-shadow .16s}.event:hover{box-shadow:0 6px 18px #08060e50}}
 @media(max-width:650px){
  #app{gap:10px}
  .period-title p{display:none}
@@ -26,7 +35,10 @@
  .mobile-week button.is-today strong{color:var(--accent)}
  .mobile-week button[aria-pressed="true"]{background:var(--primary);color:white;box-shadow:0 3px 12px #08060e35}
  .mobile-week button[aria-pressed="true"] strong{color:white}
- .week-shell{scroll-padding-left:52px;scroll-snap-type:x proximity;border-radius:15px}
+ .week-shell{scroll-padding-left:52px;scroll-snap-type:x mandatory;border-radius:15px;scrollbar-gutter:auto}
+ .google-state{position:relative}
+ .google-state.connected:after{content:'';position:absolute;right:4px;top:4px;width:6px;height:6px;border-radius:50%;background:#9be1bd}
+ dialog{border-radius:23px 23px 10px 10px}
  .week-shell .week-header,.week-shell .week-body{grid-template-columns:52px repeat(7,var(--day-width,260px));min-width:0;width:calc(52px + 7 * var(--day-width,260px))}
  .week-shell .day-track{scroll-snap-align:start}
  .day-head{padding:10px 12px 8px;min-height:88px}
