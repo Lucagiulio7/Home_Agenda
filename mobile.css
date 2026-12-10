@@ -1,0 +1,61 @@
+/* Shared fixes also keep compact tablet columns readable. */
+.day-caption{display:flex;align-items:center;justify-content:space-between;gap:4px 8px;flex-wrap:wrap;min-height:18px}
+.day-caption .day-count{position:static;font-size:.75rem;white-space:nowrap}
+.day-caption .weekday{min-width:0;overflow-wrap:anywhere}
+.event{z-index:1;max-width:100%}
+.event .event-copy{flex:1;min-width:0}
+.event-title{overflow-wrap:anywhere}
+.event.compact .event-owner,.event.crowded .event-owner{display:none}
+.event.crowded{gap:4px;padding-left:4px;padding-right:4px}
+.event.crowded .icon{width:13px;height:13px}
+.event.crowded .event-title{font-size:.75rem}
+.event-time{overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.all-day-event{max-width:100%;min-width:0}
+.all-day-event span,.month-event span{min-width:0}
+.now-line{z-index:0}
+.mobile-week{display:none}
+@media(max-width:650px){
+ #app{gap:10px}
+ .period-title p{display:none}
+ .period{margin-bottom:0}
+ .toolbar{gap:8px}
+ .mobile-week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;flex-shrink:0;padding:4px;border:1px solid var(--line);border-radius:15px;background:var(--surface)}
+ .mobile-week button{min-width:0;padding:5px 2px;min-height:55px;display:flex;flex-direction:column;gap:3px;border-radius:10px;color:var(--muted)}
+ .mobile-week button span{font-size:.6875rem;line-height:1.1;text-transform:uppercase;letter-spacing:.03em}
+ .mobile-week button strong{font-size:1.0625rem;line-height:1.25;font-weight:600}
+ .mobile-week button.is-today strong{color:var(--accent)}
+ .mobile-week button[aria-pressed="true"]{background:var(--primary);color:white;box-shadow:0 3px 12px #08060e35}
+ .mobile-week button[aria-pressed="true"] strong{color:white}
+ .week-shell{scroll-padding-left:52px;scroll-snap-type:x proximity;border-radius:15px}
+ .week-shell .week-header,.week-shell .week-body{grid-template-columns:52px repeat(7,var(--day-width,260px));min-width:0;width:calc(52px + 7 * var(--day-width,260px))}
+ .week-shell .day-track{scroll-snap-align:start}
+ .day-head{padding:10px 12px 8px;min-height:88px}
+ .day-caption{gap:6px;flex-wrap:nowrap}
+ .day-caption .weekday{font-size:.75rem;letter-spacing:.04em}
+ .day-caption .day-count{font-size:.75rem;flex-shrink:0}
+ .day-head .day-number{font-size:1.5rem;height:31px;min-width:31px;margin-top:3px}
+ .all-day-slot{margin-top:5px}
+ .all-day-event{font-size:.8125rem;padding:5px 7px}
+ .all-day-event span{max-width:100%;overflow:hidden}
+ .event{gap:6px;padding:6px;border-radius:8px}
+ .event-title{font-size:.875rem;line-height:1.2;-webkit-line-clamp:2}
+ .event-time,.event-owner{font-size:.6875rem;line-height:1.2}
+ .event .icon{width:16px;height:16px}
+ .event.short{padding:3px 4px;gap:4px}
+ .event.crowded{padding:5px 3px;gap:3px}
+ .event.crowded .event-title{font-size:.75rem}
+ .event.crowded .icon{display:none}
+ .time-axis .hour-label{right:7px;font-size:.6875rem}
+ .footer{align-items:flex-start;line-height:1.35;gap:8px}
+ .footer>span{max-width:58%}
+ .footer button{max-width:42%;min-height:30px;text-align:right;line-height:1.35;flex-shrink:0}
+}
+@media(max-width:360px){
+ .navigation button{gap:5px;padding:7px!important;font-size:.75rem!important}
+ .navigation .icon{width:17px;height:17px}
+ .brand h1{font-size:1rem}
+ .top-actions button{width:32px!important;padding:7px}
+ .brand-mark{width:32px;height:32px}
+ .period-title h2{font-size:1.1rem}
+ .date-nav button{font-size:.75rem}
+}

@@ -1,0 +1,66 @@
+export const categories={
+ HOME:{label:'Casa',full:'Faccende di casa',icon:'home',color:'#9be1bd',bg:'#193b32'},
+ OUT:{label:'Fuori casa',full:'Impegni esterni',icon:'out',color:'#adc6ff',bg:'#233450'},
+ HEALTH:{label:'Salute',full:'Salute',icon:'health',color:'#dbb7ff',bg:'#3c2b50'},
+ LEISURE:{label:'Tempo libero',full:'Tempo libero',icon:'star',color:'#ffbca4',bg:'#472e2c'},
+ PAYMENT:{label:'Pagamenti',full:'Pagamenti',icon:'card',color:'#f1d58a',bg:'#40371f'},
+ DEADLINE:{label:'Scadenze',full:'Scadenze',icon:'flag',color:'#9bdce3',bg:'#203c41'},
+ OTHER:{label:'Altro',full:'Altro',icon:'other',color:'#d2cadf',bg:'#34303f'}
+};
+export const repeatRules={NONE:'',WEEKLY:'FREQ=WEEKLY',MONTHLY:'FREQ=MONTHLY',YEARLY:'FREQ=YEARLY',BIENNIAL:'FREQ=YEARLY;INTERVAL=2'};
+export const repeats={NONE:'Mai',WEEKLY:'Ogni settimana',MONTHLY:'Ogni mese',YEARLY:'Ogni anno',BIENNIAL:'Ogni due anni'};
+export const normalize=s=>String(s??'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
+const rules=[
+ ['tooth','dentista|dentisti|dentale|dentali|odontoiatra|pulizia denti'],
+ ['car','auto|automobile|macchina|gommista|pneumatici|carrozziere|meccanico|tagliando|benzina|bollo|rca|parcheggio'],
+ ['pet','veterinario|veterinaria|cane|cani|gatto|gatti|toelettatura'],
+ ['cake','compleanno|compleanni|anniversario|anniversari|torta'],
+ ['cart','spesa|supermercato|alimentari|shopping|mercato'],
+ ['fitness','palestra|allenamento|fitness|yoga|pilates|corsa|nuoto|piscina|tennis|calcio|padel|bicicletta'],
+ ['health','medico|medica|visita|visite|esami|analisi|farmacia|ospedale|fisioterapia|terapia|vaccino'],
+ ['plane','volo|voli|aeroporto|aereo|viaggio|viaggi|vacanza|vacanze|partenza'],
+ ['food','cena|cene|pranzo|pranzi|colazione|ristorante|pizzeria|pizza|aperitivo|cucinare'],
+ ['clean','pulizia|pulizie|pulire|riordinare|riordino|bucato|lavatrice|stirare|lavastoviglie|rifiuti'],
+ ['tools','idraulico|elettricista|manutenzione|riparazione|riparare|caldaia|montaggio'],
+ ['book','corso|corsi|lezione|lezioni|studio|studiare|biblioteca|universita|esame'],
+ ['work','lavoro|ufficio|riunione|riunioni|meeting|call|colloquio|conferenza'],
+ ['bill','bolletta|bollette|fattura|fatture|affitto|mutuo|tari|imu|f24|utenze'],
+ ['card','pagamento|pagamenti|pagare|assicurazione|rata|abbonamento|rinnovo']
+].map(([icon,words])=>({icon,regex:new RegExp(`\\b(?:${words})\\b`)}));
+export function eventIcon(title,category='OTHER'){return rules.find(r=>r.regex.test(normalize(title).replace(/[^\p{L}\p{N}]+/gu,' ')))?.icon??categories[category]?.icon??'other';}
+export function dateKey(d=new Date()){return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;}
+export const parseDay=s=>new Date(`${s}T12:00:00`);
+export function addDays(s,n){const d=parseDay(s);d.setDate(d.getDate()+n);return dateKey(d);}
+export function monday(s){const d=parseDay(s);return addDays(s,-((d.getDay()+6)%7));}
+export const minutes=s=>{const [h,m]=s.split(':').map(Number);return h*60+m;};
+export const clock=m=>`${String(Math.floor(m/60)).padStart(2,'0')}:${String(m%60).padStart(2,'0')}`;
+export const money=c=>new Intl.NumberFormat('it-IT',{style:'currency',currency:'EUR'}).format(c/100);
+export function cents(value){if(value==='')return null;if(!/^\d{1,9}([,.]\d{1,2})?$/.test(value))throw Error('Inserisci un importo valido, ad esempio 120,50.');const [eu,cent='']=value.replace(',','.').split('.');return Number(eu)*100+Number(cent.padEnd(2,'0'));}
+export function occurs(e,day){
+ if(!e.day||day<e.day||(e.skipped??[]).includes(day))return false;
+ if(e.remote){return day>=e.day&&day<(e.endDay??addDays(e.day,1));}
+ if(day===e.day)return true;
+ const a=parseDay(e.day),b=parseDay(day);
+ switch(e.repeat){case 'WEEKLY':return a.getDay()===b.getDay();case 'MONTHLY':return a.getDate()===b.getDate();case 'YEARLY':return e.day.slice(5)===day.slice(5);case 'BIENNIAL':return e.day.slice(5)===day.slice(5)&&(b.getFullYear()-a.getFullYear())%2===0;default:return false;}
+}
+export function onDay(e,day){return {...e,occurrence:day,start:e.remote&&day>e.day?0:minutes(e.time),finish:e.remote&&day<addDays(e.endDay,-1)?1440:e.endMinute};}
+export function layout(events){
+ const sorted=events.slice().sort((a,b)=>a.start-b.start||a.finish-b.finish);const result=[];
+ let group=[],end=-1;
+ const flush=()=>{const lanes=[];for(const e of group){let lane=lanes.findIndex(x=>x<=e.start);if(lane<0)lane=lanes.length;lanes[lane]=e.finish;result.push({...e,lane});}const count=lanes.length;for(let i=result.length-group.length;i<result.length;i++)result[i].lanes=count;group=[];};
+ for(const e of sorted){if(group.length&&e.start>=end)flush();group.push(e);end=Math.max(group.length===1?-1:end,e.finish);}if(group.length)flush();return result;
+}
+export function fromGoogle(g){
+ const shared=g.extendedProperties?.shared??{};const start=g.start.dateTime?new Date(g.start.dateTime):null;const end=g.end.dateTime?new Date(g.end.dateTime):null;
+ const day=g.start.date??dateKey(start);let endDay=g.end.date??dateKey(end);
+ let endMinute=end?end.getHours()*60+end.getMinutes():1440;
+ if(end&&endMinute>0)endDay=addDays(endDay,1);
+ if(endDay<=day)endDay=addDays(day,1);
+ return {id:g.id,title:g.summary||'Senza titolo',details:g.description||'',location:g.location||'',day,endDay,time:start?clock(start.getHours()*60+start.getMinutes()):'00:00',endMinute:endMinute||1440,allDay:!!g.start.date,category:categories[shared.agendaCategory]?shared.agendaCategory:'OTHER',owner:['0','1','2'].includes(shared.agendaOwner)?Number(shared.agendaOwner):0,amountCents:shared.agendaAmount&&/^\d+$/.test(shared.agendaAmount)?Number(shared.agendaAmount):null,paid:shared.agendaPaid==='true',repeat:'NONE',remote:true,recurring:!!g.recurringEventId,raw:g};
+}
+export function toGoogle(e,previous=null){
+ const start=e.allDay?{date:e.day}:{dateTime:new Date(`${e.day}T${e.time}:00`).toISOString(),timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone};
+ const end=e.allDay?{date:addDays(e.day,1)}:{dateTime:new Date(`${e.day}T${clock(e.endMinute)}:00`).toISOString(),timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone};
+ const body={summary:e.title,description:e.details,location:e.location,start,end,extendedProperties:{shared:{...(previous?.extendedProperties?.shared??{}),agendaCategory:e.category,agendaOwner:String(e.owner),agendaAmount:e.amountCents===null?'':String(e.amountCents),agendaPaid:String(!!e.paid)}}};
+ if(!previous&&repeatRules[e.repeat])body.recurrence=[`RRULE:${repeatRules[e.repeat]}`];return body;
+}
