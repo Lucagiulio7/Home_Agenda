@@ -14,6 +14,10 @@
 .all-day-event span,.month-event span{min-width:0}
 .now-line{z-index:0}
 .mobile-week{display:none}
+.calendar-tools{display:contents}
+.calendar-tools-toggle,.tools-reset{display:none}
+.calendar-toolbar>.primary{order:3}
+.calendar-tools .search-box{order:4}
 /* Preserve native touch inertia; visual feedback never changes the scroll geometry. */
 .week-shell,.month-shell{overflow-anchor:none;scrollbar-gutter:stable}
 .week-shell:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
@@ -28,6 +32,22 @@
  .period-title p{display:none}
  .period{margin-bottom:0}
  .toolbar{gap:8px}
+ .calendar-toolbar>.period{order:0}
+ .calendar-toolbar>.primary{order:2;margin-left:auto;min-height:44px}
+ .calendar-toolbar .calendar-tools-toggle{display:inline-flex;order:1;min-height:44px;padding:8px 12px;border:1px solid var(--line);background:var(--surface);font-size:.8125rem;color:var(--muted)}
+ .calendar-tools-toggle[aria-expanded="true"],.calendar-tools-toggle.has-filters{color:var(--accent);border-color:#8065b7;background:var(--highlight)}
+ .calendar-tools-toggle .icon{width:17px;height:17px}
+ .filter-count{min-width:20px;height:20px;padding:0 5px;display:inline-grid;place-items:center;border-radius:6px;background:var(--primary);color:white;font-size:.6875rem;font-weight:650}
+ .calendar-toolbar .calendar-tools{display:none;order:3;width:100%;padding:12px;border:1px solid var(--line);border-radius:15px;background:var(--surface);gap:10px;grid-template-columns:1fr auto}
+ /* Filters open in the native dialog; the calendar keeps its full height. */
+ dialog:has(#sheet-search) .form-row{margin-top:20px}
+ .calendar-tools>*{order:initial!important;min-width:0}
+ .calendar-tools .switch{justify-self:start}
+ .calendar-tools .filters,.calendar-tools .search-box{grid-column:1/-1;width:100%;margin:0}
+ .calendar-tools .filters select{background-color:var(--bg)}
+ .calendar-tools .search-box{background:var(--bg)}
+ .calendar-tools .tools-reset{display:inline-flex;grid-column:2;grid-row:1;padding:5px 0;font-size:.75rem;color:var(--accent)}
+ .calendar-tools .search-box input{min-width:0}
  .mobile-week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;flex-shrink:0;padding:4px;border:1px solid var(--line);border-radius:15px;background:var(--surface)}
  .mobile-week button{min-width:0;padding:5px 2px;min-height:55px;display:flex;flex-direction:column;gap:3px;border-radius:10px;color:var(--muted)}
  .mobile-week button span{font-size:.6875rem;line-height:1.1;text-transform:uppercase;letter-spacing:.03em}

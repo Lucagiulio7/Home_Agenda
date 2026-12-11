@@ -14,6 +14,8 @@ if(!state.clientId)state={...state,clientId:GOOGLE_CLIENT_ID};
 let view='week',selected=dateKey(),owner='all',category='all',query='',remote=[],syncing=false,lastRead='',syncError='',requestNumber=0,deadlinesDays=90,unpaidOnly=true;
 let idleTimer,toastTimer,focusBeforeModal,centerTimeline=true;
 let weekObserver,weekScrollTop;
+let autoSyncFailures=0,nextAutoSync=0;
+const SYNC_INTERVAL=5000;
 const reduceMotion=()=>matchMedia('(prefers-reduced-motion:reduce)').matches;
 const scrollBehavior=()=>reduceMotion()?'instant':'smooth';
 function currentTimeTop(shell){const header=shell.querySelector('.week-header').offsetHeight;return Math.max(0,(new Date().getHours()*60+new Date().getMinutes())/60*64-(shell.clientHeight-header)/2);}
@@ -47,12 +49,16 @@ function render(direction=0){
  ${view==='board'?boardHTML():view==='deadlines'?deadlinesHTML():calendarHTML()}
  <footer class="footer"><span>${connected?'Eventi su Google · note solo su questo browser':'Salvataggio su questo browser · Google non collegato'}${state.entries.some(e=>e.id.startsWith('demo-'))?' · Dati dimostrativi':''}</span><button data-action="iphone">Collega i vostri iPhone</button></footer>`;
  bindActions(app);
+ const toolsToggle=$('#calendar-tools-toggle');
+ if(toolsToggle){toolsToggle.onclick=calendarFiltersDialog;toolsToggle.setAttribute('aria-controls','modal');toolsToggle.setAttribute('aria-haspopup','dialog');toolsToggle.setAttribute('aria-expanded',String(modal.open&&!!$('#sheet-search')));}
+ const clearFilters=$('#clear-calendar-filters');
+ if(clearFilters)clearFilters.onclick=()=>{owner='all';category='all';query='';render();};
  app.querySelectorAll('[data-entry]').forEach(b=>b.onclick=()=>openEntry(b.dataset.entry,b.dataset.day));
  app.querySelectorAll('[data-month-day]').forEach(b=>b.onclick=()=>{selected=b.dataset.monthDay;view='week';centerTimeline=true;render();void refreshGoogle();});
  app.querySelectorAll('[data-track]').forEach(b=>b.ondblclick=e=>{if(e.target!==b)return;const minute=Math.floor((e.clientY-b.getBoundingClientRect().top)/64*2)*30;editEvent(null,b.dataset.track,Math.min(minute,1380));});
  if($('#owner-filter'))$('#owner-filter').onchange=e=>{owner=e.target.value;render();};
  if($('#category-filter'))$('#category-filter').onchange=e=>{category=e.target.value;render();};
- if($('#search'))$('#search').oninput=e=>{query=e.target.value;renderResults();};
+ if($('#search'))$('#search').oninput=e=>{query=e.target.value;updateToolsIndicator();renderResults();};
  app.querySelectorAll('[data-category]').forEach(b=>b.onclick=()=>{category=category===b.dataset.category?'all':b.dataset.category;render();});
  app.querySelectorAll('[data-pay]').forEach(b=>b.onclick=()=>void togglePaid(b.dataset.pay,b.dataset.day));
  app.querySelectorAll('[data-note]').forEach(b=>b.onclick=()=>editNote(b.dataset.note));
@@ -89,11 +95,28 @@ function render(direction=0){
 }
 function calendarHTML(){
  const start=monday(selected),end=addDays(start,6);
+ const activeTools=Number(owner!=='all')+Number(category!=='all')+Number(!!query.trim());
  const period=view==='month'?fmt(selected,{month:'long',year:'numeric'}):`${fmt(start,{day:'numeric'})}${parseDay(start).getMonth()!==parseDay(end).getMonth()?' '+fmt(start,{month:'short'}):''}–${fmt(end,{day:'numeric',month:'long',year:'numeric'})}`;
- return `<section class="toolbar"><div class="period"><div class="period-title"><h2>${esc(period)}</h2><p>${fmt(today(),{weekday:'long',day:'numeric',month:'long'})} · insieme, ogni giorno</p></div><div class="date-nav"><button class="icon-only" data-action="previous" aria-label="Periodo precedente">${icon('back')}</button><button data-action="today" title="Vai a oggi e all’orario attuale">Oggi</button><button class="icon-only" data-action="next" aria-label="Periodo successivo">${icon('next')}</button>${view==='week'?`<button class="icon-only" data-action="now" aria-label="Centra sull’ora attuale" title="Centra sull’ora attuale">${icon('clock')}</button>`:''}</div></div><div class="switch" aria-label="Vista calendario"><button class="${view==='week'?'active':''}" data-view="week">Settimana</button><button class="${view==='month'?'active':''}" data-view="month">Mese</button></div><div class="filters"><select id="owner-filter" aria-label="Mostra impegni di"><option value="all">Tutti</option>${state.names.map((n,i)=>`<option value="${i}" ${owner===String(i)?'selected':''}>${esc(n)}</option>`).join('')}</select><select id="category-filter" aria-label="Categoria"><option value="all">Tutte le categorie</option>${Object.entries(categories).map(([k,c])=>`<option value="${k}" ${category===k?'selected':''}>${c.full}</option>`).join('')}</select></div>${actionButton('Impegno','add','plus','primary')}<div class="search-box">${icon('search')}<input id="search" type="search" placeholder="Cerca impegni" aria-label="Cerca impegni nel periodo" value="${esc(query)}"></div></section>
+ return `<section class="toolbar calendar-toolbar"><div class="period"><div class="period-title"><h2>${esc(period)}</h2><p>${fmt(today(),{weekday:'long',day:'numeric',month:'long'})} · insieme, ogni giorno</p></div><div class="date-nav"><button class="icon-only" data-action="previous" aria-label="Periodo precedente">${icon('back')}</button><button data-action="today" title="Vai a oggi e all’orario attuale">Oggi</button><button class="icon-only" data-action="next" aria-label="Periodo successivo">${icon('next')}</button>${view==='week'?`<button class="icon-only" data-action="now" aria-label="Centra sull’ora attuale" title="Centra sull’ora attuale">${icon('clock')}</button>`:''}</div></div><button id="calendar-tools-toggle" class="calendar-tools-toggle ${activeTools?'has-filters':''}" aria-controls="calendar-tools" aria-expanded="false">${icon('search')}<span>Cerca e filtra</span><span class="filter-count" ${activeTools?'':'hidden'} aria-label="${activeTools} criteri attivi">${activeTools}</span></button><div id="calendar-tools" class="calendar-tools"><div class="switch" aria-label="Vista calendario"><button class="${view==='week'?'active':''}" data-view="week">Settimana</button><button class="${view==='month'?'active':''}" data-view="month">Mese</button></div><div class="filters"><select id="owner-filter" aria-label="Mostra impegni di"><option value="all">Tutti</option>${state.names.map((n,i)=>`<option value="${i}" ${owner===String(i)?'selected':''}>${esc(n)}</option>`).join('')}</select><select id="category-filter" aria-label="Categoria"><option value="all">Tutte le categorie</option>${Object.entries(categories).map(([k,c])=>`<option value="${k}" ${category===k?'selected':''}>${c.full}</option>`).join('')}</select></div><button id="clear-calendar-filters" class="tools-reset" ${activeTools?'':'hidden'}>Azzera filtri</button><div class="search-box">${icon('search')}<input id="search" type="search" placeholder="Cerca impegni" aria-label="Cerca impegni nel periodo" value="${esc(query)}"></div></div>${actionButton('Impegno','add','plus','primary')}</section>
  <section class="legend" aria-label="Categorie">${Object.entries(categories).filter(([k])=>k!=='OTHER').map(([k,c])=>`<button data-category="${k}" class="${category===k?'chosen':''}" style="--color:${c.color}" aria-pressed="${category===k}"><span class="dot"></span>${c.label}</button>`).join('')}<span class="status" id="sync-status">${esc(syncing?'Aggiornamento…':syncError||lastRead||'La tua settimana, a colpo d’occhio')}</span></section>
  ${!state.entries.length&&!remote.length?`<section class="welcome"><div><h3>Facciamo spazio ai vostri programmi.</h3><p>Aggiungi il primo impegno o collega il calendario Google condiviso.</p></div>${actionButton('Prova un esempio','demo','calendar','soft')}</section>`:''}
  ${view==='week'?mobileWeekHTML(start):''}<div id="search-results" class="content-scroll" ${query?'':'hidden'}></div><div id="calendar-content" tabindex="0" aria-label="${view==='month'?'Calendario mensile':'Agenda settimanale: scorri per esplorare gli orari'}" class="${view==='month'?'month-shell':'week-shell'}" ${query?'hidden':''}>${view==='month'?monthHTML():weekHTML(start)}</div>`;
+}
+function updateToolsIndicator(){
+ const count=Number(owner!=='all')+Number(category!=='all')+Number(!!query.trim()),toggle=$('#calendar-tools-toggle');
+ if(!toggle)return;
+ toggle.classList.toggle('has-filters',!!count);
+ const badge=toggle.querySelector('.filter-count');badge.hidden=!count;badge.textContent=count;badge.setAttribute('aria-label',`${count} criteri attivi`);
+ $('#clear-calendar-filters').hidden=!count;
+}
+function calendarFiltersDialog(){
+ openModal('Cerca e filtra',`<div class="switch" aria-label="Vista calendario"><button data-view="week" class="${view==='week'?'active':''}">Settimana</button><button data-view="month" class="${view==='month'?'active':''}">Mese</button></div><div class="form-row"><label class="field">Persona<select id="sheet-owner">${$('#owner-filter').innerHTML}</select></label><label class="field">Categoria<select id="sheet-category">${$('#category-filter').innerHTML}</select></label></div>${input('Cerca nel periodo','calendarSearch',query,'search','id="sheet-search" placeholder="Cerca impegni"')}<p class="small muted">Ricerca e filtri si applicano al periodo visualizzato.</p><div class="modal-actions"><button id="sheet-reset">Azzera filtri</button><button class="primary" data-action="close">Mostra calendario</button></div>`,'search');
+ $('#sheet-owner').value=owner;$('#sheet-category').value=category;
+ $('#sheet-owner').onchange=e=>{owner=e.target.value;render();};
+ $('#sheet-category').onchange=e=>{category=e.target.value;render();};
+ $('#sheet-search').oninput=e=>{query=e.target.value;render();};
+ $('#sheet-reset').onclick=()=>{owner='all';category='all';query='';$('#sheet-owner').value='all';$('#sheet-category').value='all';$('#sheet-search').value='';render();};
+ $('#calendar-tools-toggle')?.setAttribute('aria-expanded','true');
 }
 function weekHTML(start){
  const days=Array.from({length:7},(_,i)=>addDays(start,i));
@@ -123,10 +146,11 @@ function range(){if(view==='deadlines')return [today(),addDays(today(),deadlines
 async function refreshGoogle(){
  if(!shared())return;
  const id=++requestNumber,[from,to]=range(),calendarId=state.calendarId;
+ let changed=false;
  syncing=true;syncError='';updateStatus();
- try{const items=await googleCalendar.events(calendarId,from,to);if(id!==requestNumber||calendarId!==state.calendarId)return;remote=items;lastRead='Aggiornato alle '+new Date().toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'});}
- catch(e){if(id===requestNumber){syncError=e.message;toast(e.message);}}
- finally{if(id===requestNumber){syncing=false;render();}}
+ try{const items=await googleCalendar.events(calendarId,from,to);if(id!==requestNumber||calendarId!==state.calendarId)return;changed=JSON.stringify(items)!==JSON.stringify(remote);remote=items;autoSyncFailures=0;nextAutoSync=Date.now()+SYNC_INTERVAL;lastRead='Aggiornato alle '+new Date().toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit',second:'2-digit'});}
+ catch(e){if(id===requestNumber){const firstFailure=!autoSyncFailures;autoSyncFailures++;nextAutoSync=Date.now()+Math.min(300000,SYNC_INTERVAL*2**Math.min(autoSyncFailures,6))+Math.random()*1000;syncError=e.message;if(firstFailure)toast(e.message);}}
+ finally{if(id===requestNumber){syncing=false;if(changed||!shared())render();else updateStatus();}}
 }
 function updateStatus(){if($('#sync-status'))$('#sync-status').textContent=syncing?'Aggiornamento…':syncError||lastRead||'Calendario locale';}
 function updateNow(){const now=new Date(),y=(now.getHours()*60+now.getMinutes())/60*64;document.querySelectorAll('.now-line').forEach(l=>l.style.top=y+'px');const label=$('.now-label');if(label){label.style.top=y+'px';label.textContent=clock(now.getHours()*60+now.getMinutes());label.hidden=!Array.from(document.querySelectorAll('[data-track]')).some(t=>t.dataset.track===today());}}
@@ -136,7 +160,7 @@ function openModal(title,body,kind='calendar'){
  modal.innerHTML=`<div class="modal-head">${icon(kind)}<h2>${esc(title)}</h2><button class="icon-only" data-action="close" aria-label="Chiudi finestra">${icon('close')}</button></div><div class="modal-body">${body}</div>`;
  if(!modal.open)modal.showModal();bindActions(modal);modal.scrollTop=0;resetIdle();
 }
-modal.addEventListener('close',()=>{focusBeforeModal?.isConnected&&focusBeforeModal.focus();resetIdle();});
+modal.addEventListener('close',()=>{if(focusBeforeModal?.isConnected)focusBeforeModal.focus({preventScroll:true});else $('#calendar-tools-toggle')?.focus({preventScroll:true});$('#calendar-tools-toggle')?.setAttribute('aria-expanded','false');resetIdle();if(shared()&&!syncing)void refreshGoogle();});
 function findEntry(id){return allEntries().find(e=>e.id===id);}
 function openEntry(id,day){
  const e=findEntry(id);if(!e)return;const item=onDay(e,day);
@@ -210,7 +234,8 @@ $('#screensaver').onclick=closeScreen;$('#screensaver').onkeydown=e=>{if(e.key==
 ['pointerdown','keydown','wheel','touchstart'].forEach(event=>document.addEventListener(event,resetIdle,{passive:true}));
 document.addEventListener('visibilitychange',()=>{resetIdle();if(!document.hidden){updateNow();if(shared())void refreshGoogle();}});
 setInterval(()=>{updateNow();if(!$('#screensaver').hidden)showScreen();},60000);
-setInterval(()=>{if(!document.hidden&&!modal.open&&shared())void refreshGoogle();},60000);
+setInterval(()=>{if(!document.hidden&&navigator.onLine&&!modal.open&&!syncing&&shared()&&Date.now()>=nextAutoSync)void refreshGoogle();},1000);
+window.addEventListener('online',()=>{nextAutoSync=0;if(!document.hidden&&!syncing&&shared())void refreshGoogle();});
 render();resetIdle();
 if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
 
