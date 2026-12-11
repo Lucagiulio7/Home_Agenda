@@ -1,4 +1,5 @@
 /* Shared fixes also keep compact tablet columns readable. */
+html{touch-action:pan-x pan-y}
 .day-caption{display:flex;align-items:center;justify-content:space-between;gap:4px 8px;flex-wrap:wrap;min-height:18px}
 .day-caption .day-count{position:static;font-size:.75rem;white-space:nowrap}
 .day-caption .weekday{min-width:0;overflow-wrap:anywhere}
@@ -28,6 +29,7 @@
 .event:focus-visible,.all-day-event:focus-visible{z-index:4;outline-offset:-2px}
 @media(hover:hover){.event{transition:filter .16s,box-shadow .16s}.event:hover{box-shadow:0 6px 18px #08060e50}}
 @media(max-width:650px){
+ input,select,textarea,.field input,.field select,.field textarea,.filters select,.search-box input{font-size:16px}
  #app{gap:10px}
  .period-title p{display:none}
  .period{margin-bottom:0}

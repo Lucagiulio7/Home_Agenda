@@ -47,7 +47,7 @@ function render(direction=0){
  app.innerHTML=`<header class="topbar"><div class="brand"><div class="brand-mark">${icon('calendar')}</div><div><h1>Agenda di casa</h1><p>Il tempo per le cose che contano.</p></div></div><nav class="navigation" aria-label="Sezioni">${navButton('Calendario','week','calendar')}${navButton('Bacheca','board','board')}${navButton('Scadenze','deadlines','flag')}</nav><div class="top-actions"><button aria-label="${connected?'Calendario Google: '+esc(state.calendarName):'Collega Google'}" class="google-state ${connected?'connected':''}" data-action="google">${icon('link')}<span>${connected?esc(state.calendarName):'Collega Google'}</span></button><button class="icon-only" data-action="refresh" aria-label="Aggiorna calendario" title="Aggiorna calendario">${icon('refresh')}</button><button class="icon-only" data-action="settings" aria-label="Impostazioni" title="Impostazioni">${icon('settings')}</button></div></header>
  ${storageError?`<p class="error" role="alert">${esc(storageError)}</p>`:''}
  ${view==='board'?boardHTML():view==='deadlines'?deadlinesHTML():calendarHTML()}
- <footer class="footer"><span>${connected?'Eventi su Google · note solo su questo browser':'Salvataggio su questo browser · Google non collegato'}${state.entries.some(e=>e.id.startsWith('demo-'))?' · Dati dimostrativi':''}</span><button data-action="iphone">Collega i vostri iPhone</button></footer>`;
+ <footer class="footer"><span>${connected?`Google collegato · ${esc(state.calendarName)} · note su questo browser`:'Google non collegato · dati su questo browser'}${state.entries.some(e=>e.id.startsWith('demo-'))?' · Dati dimostrativi':''}</span><button data-action="iphone">Guida iPhone</button></footer>`;
  bindActions(app);
  const toolsToggle=$('#calendar-tools-toggle');
  if(toolsToggle){toolsToggle.onclick=calendarFiltersDialog;toolsToggle.setAttribute('aria-controls','modal');toolsToggle.setAttribute('aria-haspopup','dialog');toolsToggle.setAttribute('aria-expanded',String(modal.open&&!!$('#sheet-search')));}
@@ -238,4 +238,10 @@ setInterval(()=>{if(!document.hidden&&navigator.onLine&&!modal.open&&!syncing&&s
 window.addEventListener('online',()=>{nextAutoSync=0;if(!document.hidden&&!syncing&&shared())void refreshGoogle();});
 render();resetIdle();
 if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
+
+// Keep the app at its intended scale without disabling native timeline scrolling.
+for(const name of ['gesturestart','gesturechange'])document.addEventListener(name,e=>e.preventDefault(),{passive:false});
+for(const name of ['touchstart','touchmove'])document.addEventListener(name,e=>{if(e.touches.length>1)e.preventDefault();},{passive:false});
+document.addEventListener('wheel',e=>{if(e.ctrlKey||e.metaKey)e.preventDefault();},{passive:false});
+document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&['+','-','=','0'].includes(e.key))e.preventDefault();});
 
