@@ -101,3 +101,31 @@ html{touch-action:pan-x pan-y}
  .period-title h2{font-size:1.1rem}
  .date-nav button{font-size:.75rem}
 }
+
+/* A single compact app bar; sections live in an overlay drawer. */
+.topbar.compact-topbar{min-height:52px;padding:4px 8px;gap:12px;flex-wrap:nowrap;border-radius:13px;background:var(--surface);box-shadow:none;border:1px solid var(--line)}
+.compact-topbar .app-section-title{min-width:0;font-size:1.0625rem;line-height:1.2;font-weight:600;letter-spacing:-.02em}
+.compact-topbar .app-menu-toggle{min-height:42px;padding:6px 9px;gap:12px;font:inherit;white-space:nowrap;max-width:100%}
+.compact-topbar .app-menu-toggle .icon{color:var(--accent);width:22px;height:22px}
+.compact-topbar .compact-brand{font-size:.75rem;color:var(--muted);padding-left:12px;border-left:1px solid var(--line);white-space:nowrap}
+.compact-topbar .top-actions{margin-left:auto;gap:4px}
+.compact-topbar .top-actions button{width:42px;min-width:42px;min-height:42px;padding:9px}
+.compact-topbar .google-state{position:relative;border:0}
+.compact-topbar .google-state.connected:after,.compact-topbar .google-state.session-paused:after{content:'';position:absolute;right:7px;top:7px;width:6px;height:6px;border-radius:50%;background:#9be1bd}
+.compact-topbar .google-state.session-paused:after{background:#f3ce88}
+.navigation-drawer{margin:0 auto 0 0;inset:0;height:100dvh;max-height:100dvh;width:320px;max-width:calc(100vw - 32px);border-radius:0 22px 22px 0;border-left:0;background:var(--surface)}
+.navigation-drawer[open]{animation:drawer-enter .2s cubic-bezier(.2,.7,.2,1)}
+.navigation-drawer .modal-head{padding:18px 16px;background:var(--surface);border-bottom:1px solid var(--line)}
+.navigation-drawer .modal-head h2{font-size:1.125rem;letter-spacing:-.03em}
+.navigation-drawer .modal-body{padding:18px 14px;min-height:calc(100% - 81px);display:flex;flex-direction:column;gap:22px}
+.navigation-drawer .drawer-intro{font-size:.8125rem;padding:0 8px;line-height:1.6;margin:0}
+.navigation-drawer .navigation{display:flex;flex:none;flex-direction:column;order:initial;gap:8px;padding:0;background:none;border-radius:0}
+.navigation-drawer .navigation button{flex:none;justify-content:flex-start;gap:15px;min-height:56px;padding:14px 16px;font-size:.9375rem;border-radius:13px;color:var(--muted)}
+.navigation-drawer .navigation button.active{background:var(--highlight);color:var(--accent);box-shadow:inset 3px 0 var(--primary)}
+.navigation-drawer .navigation .icon{width:22px;height:22px}
+.drawer-bottom{margin-top:auto;border-top:1px solid var(--line);padding:20px 8px 8px;display:flex;flex-direction:column;gap:8px}
+.drawer-bottom .eyebrow{font-size:.625rem;margin:0 6px 4px}
+.drawer-bottom button{justify-content:flex-start;font-size:.8125rem;padding:10px 6px;gap:12px}
+.drawer-bottom p{padding:8px 6px 0;line-height:1.5;font-size:.75rem}
+@keyframes drawer-enter{from{transform:translateX(-22px);opacity:0}to{transform:translateX(0);opacity:1}}
+@media(max-width:650px){.topbar.compact-topbar{padding:3px 5px;gap:4px;min-height:50px}.compact-topbar .compact-brand{display:none}.compact-topbar .top-actions{gap:0}.compact-topbar .app-menu-toggle{padding:6px 8px;gap:10px}.compact-topbar .top-actions button{width:40px;min-width:40px;min-height:42px;padding:9px}.compact-topbar .app-section-title{font-size:1rem}}
