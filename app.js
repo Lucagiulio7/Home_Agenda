@@ -1,6 +1,6 @@
 import {categories,repeats,dateKey,parseDay,addDays,monday,minutes,clock,money,cents,occurs,onDay,layout,eventIcon,normalize} from './core.js';
 import {icon} from './icons.js';
-import * as googleCalendar from './google.js?v=9';
+import * as googleCalendar from './google.js?v=10';
 
 const $=(s,root=document)=>root.querySelector(s);
 const app=$('#app'),modal=$('#modal');
@@ -178,11 +178,14 @@ function openEntry(id,day){
 function input(label,name,value,type='text',extra=''){return `<label class="field">${label}<input type="${type}" name="${name}" value="${esc(value)}" ${extra}></label>`;}
 function editEvent(original=null,day=selected,start=540,series=false,duplicate=false){
  const single=original&&!duplicate&&!original.remote&&original.repeat!=='NONE'&&!series;
- const e=original??{title:'',details:'',location:'',day,time:clock(start??540),endMinute:Math.min((start??540)+60,1439),category:view==='deadlines'?'PAYMENT':'OTHER',owner:0,repeat:'NONE',amountCents:null,allDay:view==='deadlines'};
+ const e=original??{title:'',details:'',location:'',day,time:clock(start??540),endMinute:Math.min((start??540)+60,1440),category:view==='deadlines'?'PAYMENT':'OTHER',owner:0,repeat:'NONE',amountCents:null,allDay:view==='deadlines'};
+ const duration=e.allDay?60:Math.max(1,e.endMinute-minutes(e.time));
+ const durations=[[15,'15 minuti'],[30,'30 minuti'],[45,'45 minuti'],[60,'1 ora'],[90,'1 ora e 30'],[120,'2 ore'],[180,'3 ore'],[240,'4 ore'],[480,'8 ore']];
+ const customDuration=!durations.some(([value])=>value===duration);
  const isRemote=!!original?.remote;
  const immutableSpan=isRemote&&original.endDay>addDays(original.day,1);
  openModal(duplicate?'Duplica impegno':original?'Modifica impegno':'Nuovo impegno',`<form id="event-form"><label class="field">Titolo<span class="title-input"><span id="title-icon">${icon(eventIcon(e.title,e.category))}</span><input name="title" value="${esc(e.title)}" maxlength="180" required placeholder="Es. Dentista, spesa, revisione auto" autocomplete="off"></span></label>${input('Data','day',series?e.day:day,'date','required')}
- <label class="check-label"><input name="allDay" type="checkbox" ${e.allDay?'checked':''}> Tutto il giorno</label><div class="form-row" id="time-fields">${input('Inizio','time',e.time,'time','required')}${input('Fine','end',clock(Math.min(e.endMinute,1439)),'time','required')}</div>
+ <label class="check-label"><input name="allDay" type="checkbox" ${e.allDay?'checked':''}> Tutto il giorno</label><div id="time-fields"><div class="form-row">${input('Inizio','time',e.time,'time','required')}<label class="field">Durata<select name="duration">${durations.map(([value,label])=>`<option value="${value}" ${value===duration?'selected':''}>${label}</option>`).join('')}<option value="custom" ${customDuration?'selected':''}>Personalizzata</option></select></label></div><div id="custom-duration" hidden>${input('Durata in minuti','durationMinutes',duration,'number','min="1" max="1440" step="1" required disabled')}</div><p id="duration-preview" class="small muted" aria-live="polite" style="margin-bottom:14px"></p></div>
  <div class="form-row"><label class="field">Categoria<select name="category">${Object.entries(categories).map(([k,c])=>`<option value="${k}" ${e.category===k?'selected':''}>${c.full}</option>`).join('')}</select></label><label class="field">Chi se ne occupa<select name="owner">${state.names.map((n,i)=>`<option value="${i}" ${e.owner===i?'selected':''}>${esc(n)}</option>`).join('')}</select></label></div>
  <label class="field">Ripeti<select name="repeat" ${single||isRemote?'disabled':''}>${Object.entries(repeats).map(([k,label])=>`<option value="${k}" ${(!single&&e.repeat===k||single&&k==='NONE')?'selected':''}>${label}</option>`).join('')}</select></label>
  ${single||original?.recurring?'<p class="form-hint">La modifica riguarda solo questa occorrenza.</p>':''}${immutableSpan?'<p class="error">Questo evento dura più giorni. Aprilo in Google Calendar per modificarlo mantenendo l’intera durata.</p>':''}
@@ -191,7 +194,10 @@ function editEvent(original=null,day=selected,start=540,series=false,duplicate=f
  <label class="field">Salva in<select name="destination" ${original&&!duplicate?'disabled':''}><option value="local">Questo browser</option>${state.calendarId?`<option value="google" ${isRemote||!original?'selected':''}>Google · ${esc(state.calendarName)}</option>`:isRemote?'<option value="google" selected>Google · Ricollega per modificare</option>':''}</select></label><div id="event-session" class="form-hint" hidden><p>Google da ricollegare. La bozza resta qui; nessun evento viene salvato automaticamente.</p><div class="session-actions"><button type="button" class="soft" data-action="reconnect">Ricollega Google</button><button type="button" data-action="reconnect-account">Cambia account</button></div></div>
  <p class="small muted">${isRemote?'Le modifiche agli eventi Google saranno visibili sui dispositivi collegati.':'Gli eventi locali restano in questo browser. Non vengono caricati automaticamente su Google.'}</p><p id="form-error" class="error" role="alert"></p><div class="modal-actions">${original&&!duplicate?'<button type="button" id="delete-event" class="danger">Elimina</button>':''}<button type="button" data-action="close">Annulla</button><button class="primary" type="submit" ${immutableSpan?'disabled':''}>Salva</button></div></form>`,eventIcon(e.title,e.category));
  const form=$('#event-form');form.elements.destination.onchange=updateEventSession;updateEventSession();
- const refresh=()=>{const c=form.elements.category.value;$('#title-icon').innerHTML=icon(eventIcon(form.elements.title.value,c));$('#title-icon').style.color=categories[c].color;const forced=c==='PAYMENT'||c==='DEADLINE';if(forced)form.elements.allDay.checked=true;form.elements.allDay.disabled=forced;$('#time-fields').hidden=form.elements.allDay.checked;$('#payment-fields').hidden=c!=='PAYMENT';};
+ const readDuration=()=>Number(form.elements.duration.value==='custom'?form.elements.durationMinutes.value:form.elements.duration.value);
+ const updateDuration=()=>{const allDay=form.elements.allDay.checked,custom=form.elements.duration.value==='custom';$('#time-fields').hidden=allDay;$('#custom-duration').hidden=!custom;form.elements.time.disabled=allDay;form.elements.duration.disabled=allDay;form.elements.durationMinutes.disabled=allDay||!custom;const length=readDuration(),end=minutes(form.elements.time.value)+length;$('#duration-preview').textContent=!Number.isInteger(length)||length<1?'Inserisci una durata in minuti.':end>1440?'La durata supera la giornata.':`Termina alle ${clock(end)}`;};
+ const refresh=()=>{const c=form.elements.category.value;$('#title-icon').innerHTML=icon(eventIcon(form.elements.title.value,c));$('#title-icon').style.color=categories[c].color;const forced=c==='PAYMENT'||c==='DEADLINE';if(forced)form.elements.allDay.checked=true;form.elements.allDay.disabled=forced;$('#payment-fields').hidden=c!=='PAYMENT';updateDuration();};
+ form.elements.time.oninput=updateDuration;form.elements.duration.onchange=updateDuration;form.elements.durationMinutes.oninput=updateDuration;
  form.elements.title.oninput=refresh;form.elements.category.onchange=refresh;form.elements.allDay.onchange=refresh;refresh();
  if($('#delete-event'))$('#delete-event').onclick=()=>{if(confirm(original.recurring||single?'Eliminare solo questo appuntamento della serie?':series&&original.repeat!=='NONE'?'Eliminare tutta la serie?':'Eliminare questo impegno?'))void deleteEntry(original,day,series);};
  form.onsubmit=async ev=>{
@@ -199,8 +205,10 @@ function editEvent(original=null,day=selected,start=540,series=false,duplicate=f
   try{
    const f=form.elements,c=f.category.value,allDay=f.allDay.checked;
    if(!f.title.value.trim())throw Error('Inserisci il titolo.');
-   if(!allDay&&minutes(f.end.value)<=minutes(f.time.value))throw Error('La fine deve essere successiva all’inizio.');
-   const entry={id:original&&!duplicate?original.id:crypto.randomUUID(),title:f.title.value.trim(),details:f.details.value.trim(),location:f.location.value.trim(),day:f.day.value,time:allDay?'00:00':f.time.value,endMinute:allDay?1440:minutes(f.end.value),allDay,category:c,owner:Number(f.owner.value),repeat:single?'NONE':isRemote?'NONE':f.repeat.value,amountCents:c==='PAYMENT'?cents(f.amount.value.trim()):null,paid:c==='PAYMENT'&&f.paid.checked,skipped:original?.skipped??[],paidDates:original?.paidDates??[]};
+   const length=readDuration(),endMinute=minutes(f.time.value)+length;
+   if(!allDay&&(!Number.isInteger(length)||length<1||length>1440))throw Error('Inserisci una durata valida in minuti.');
+   if(!allDay&&endMinute>1440)throw Error('La durata supera mezzanotte. Riduci la durata o scegli un altro orario di inizio.');
+   const entry={id:original&&!duplicate?original.id:crypto.randomUUID(),title:f.title.value.trim(),details:f.details.value.trim(),location:f.location.value.trim(),day:f.day.value,time:allDay?'00:00':f.time.value,endMinute:allDay?1440:endMinute,allDay,category:c,owner:Number(f.owner.value),repeat:single?'NONE':isRemote?'NONE':f.repeat.value,amountCents:c==='PAYMENT'?cents(f.amount.value.trim()):null,paid:c==='PAYMENT'&&f.paid.checked,skipped:original?.skipped??[],paidDates:original?.paidDates??[]};
    if(!entry.allDay){const conflicts=allEntries().filter(x=>x.id!==original?.id&&occurs(x,entry.day)&&!x.allDay).map(x=>onDay(x,entry.day)).filter(x=>x.start<entry.endMinute&&x.finish>minutes(entry.time));if(conflicts.length&&!confirm(`Si sovrappone a ${conflicts.map(x=>x.title).join(', ')}. Salvare comunque?`))return;}
    submit.disabled=true;
    if(f.destination.value==='google'){
