@@ -26,6 +26,14 @@ html{touch-action:pan-x pan-y}
 .period-title{min-width:0}
 .date-nav{flex-shrink:0}
 .google-state{min-width:44px}
+.google-state.session-paused{color:#f3ce88;border-color:#b28b4f}
+.footer.session-paused{color:#f3ce88}
+.footer .session-reconnect{min-height:40px;padding:8px 11px;background:var(--highlight);border:1px solid #8065b7;border-radius:10px;font-size:.75rem;white-space:nowrap}
+.session-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px}
+.session-actions button{font-size:.8125rem}
+.modal-head .session-reauth{font-size:.75rem;min-height:36px;padding:6px 10px;color:#f3ce88;flex-shrink:0}
+.modal-head:has(.session-reauth:not([hidden]))>.icon{display:none}
+.modal-head:has(.session-reauth:not([hidden])) h2{font-size:1.0625rem}
 .event:focus-visible,.all-day-event:focus-visible{z-index:4;outline-offset:-2px}
 @media(hover:hover){.event{transition:filter .16s,box-shadow .16s}.event:hover{box-shadow:0 6px 18px #08060e50}}
 @media(max-width:650px){
