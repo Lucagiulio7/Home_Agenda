@@ -1,12 +1,12 @@
 import {categories,repeats,dateKey,parseDay,addDays,monday,minutes,clock,money,cents,occurs,onDay,layout,eventIcon,normalize} from './core.js';
 import {icon} from './icons.js';
-import * as googleCalendar from './google.js?v=11';
+import * as googleCalendar from './google.js?v=12';
 
 const $=(s,root=document)=>root.querySelector(s);
 const app=$('#app'),modal=$('#modal');
 const KEY='agenda.casa.web.v1';
 const DRAFT_KEY='agenda.casa.drafts.v1';
-let activeDraft=null,gridTap=null;
+let activeDraft=null,gridTap=null,eventDrag=null,moveBusy=false,moveUndo=null,suppressDragClickUntil=0;
 // Public browser client identifier. OAuth tokens and client secrets do not belong here.
 const GOOGLE_CLIENT_ID='832418082364-7ssjmmsmv00hr4gjrpu7uqsp9brtojnf.apps.googleusercontent.com';
 const emptyState=()=>({entries:[],notes:[],names:['Insieme','Persona 1','Persona 2'],clientId:GOOGLE_CLIENT_ID,calendarId:'',calendarName:'',defaultDuration:60});
@@ -61,6 +61,7 @@ function toast(message){$('#toast').textContent=message;$('#toast').classList.ad
 function actionButton(label,action,kind,css=''){return `<button type="button" class="${css}" data-action="${action}">${kind?icon(kind):''}<span>${esc(label)}</span></button>`;}
 function navButton(label,target,kind){return `<button data-view="${target}" class="${view===target||(target==='week'&&view==='month')?'active':''}" ${view===target||(target==='week'&&view==='month')?'aria-current="page"':''}>${icon(kind)}${label}</button>`;}
 function render(direction=0){
+ if(eventDrag||moveBusy)return;
  sessionStamp=sessionKey();
  const focused=app.contains(document.activeElement)?document.activeElement:null;
  const focusId=focused?.id;
@@ -84,6 +85,7 @@ function render(direction=0){
  app.querySelectorAll('[data-entry]').forEach(b=>b.onclick=()=>openEntry(b.dataset.entry,b.dataset.day));
  app.querySelectorAll('[data-month-day]').forEach(b=>b.onclick=()=>{selected=b.dataset.monthDay;view='week';centerTimeline=true;render();void refreshGoogle();});
  app.querySelectorAll('[data-track]').forEach(bindGridCreation);
+ app.querySelectorAll('.event').forEach(bindEventDrag);
  if($('#owner-filter'))$('#owner-filter').onchange=e=>{owner=e.target.value;render();};
  if($('#category-filter'))$('#category-filter').onchange=e=>{category=e.target.value;render();};
  if($('#search'))$('#search').oninput=e=>{query=e.target.value;updateToolsIndicator();renderResults();};
@@ -161,7 +163,7 @@ function weekHTML(start){
  <div class="week-body"><div class="time-axis">${Array.from({length:23},(_,h)=>`<span class="hour-label" style="top:${(h+1)*64}px">${clock((h+1)*60)}</span>`).join('')}<span class="now-label"></span></div>${days.map(d=>`
   <div class="day-track ${d===today()?'today':''} ${parseDay(d).getDay()%6===0?'weekend':''}" data-track="${d}" aria-label="${esc(fmt(d,{weekday:'long',day:'numeric',month:'long'}))}">
    ${layout(itemsFor(d).filter(e=>!e.allDay)).map(e=>`<button class="event ${e.finish-e.start<35?'short':''} ${e.finish-e.start<=60?'compact':''} ${e.lanes>=3?'crowded':''}" data-entry="${esc(e.id)}" data-day="${d}" style="${paint(e)};top:${e.start/60*64}px;height:${Math.max(21,(e.finish-e.start)/60*64-3)}px;left:calc(${e.lane/e.lanes*100}% + 3px);width:calc(${100/e.lanes}% - 6px)" aria-label="${esc(e.title)}, ${clock(e.start)}–${clock(e.finish)}, ${esc(ownerName(e))}">
-    ${icon(eventIcon(e.title,e.category))}<span class="event-copy"><span class="event-time">${e.lanes>=3?clock(e.start):clock(e.start)+'–'+clock(e.finish)}</span><span class="event-title">${esc(e.title)}</span><span class="event-owner">${esc(ownerName(e))}${e.remote?' · Google':''}</span></span>
+    ${icon(eventIcon(e.title,e.category))}${canMoveEvent(e)?'<span class="event-drag-handle" title="Trascina per spostare" aria-hidden="true"><svg viewBox="0 0 16 24"><path d="M5 6h0m6 0h0M5 12h0m6 0h0M5 18h0m6 0h0" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg></span>':''}<span class="event-copy"><span class="event-time">${e.lanes>=3?clock(e.start):clock(e.start)+'–'+clock(e.finish)}</span><span class="event-title">${esc(e.title)}</span><span class="event-owner">${esc(ownerName(e))}${e.remote?' · Google':''}</span></span>
    </button>`).join('')}${days.includes(today())?'<div class="now-line"></div>':''}
   </div>`).join('')}</div>`;
 }
@@ -173,7 +175,7 @@ function deadlineItems(){const list=[];for(let i=0;i<deadlinesDays;i++){const da
 function deadlinesHTML(){const entries=deadlineItems(),payments=entries.filter(e=>e.category==='PAYMENT'&&!paid(e,e.occurrence)),total=payments.reduce((sum,e)=>sum+(e.amountCents??0),0),missing=payments.filter(e=>e.amountCents===null).length;return `<section class="toolbar"><div class="period-title period"><div><h2>Scadenze, senza pensieri.</h2><p>Pagamenti e appuntamenti da non dimenticare.</p></div></div><select id="deadline-days" aria-label="Periodo scadenze"><option value="30" ${deadlinesDays===30?'selected':''}>Prossimi 30 giorni</option><option value="90" ${deadlinesDays===90?'selected':''}>Prossimi 90 giorni</option></select><label class="check-label"><input id="unpaid" type="checkbox" ${unpaidOnly?'checked':''}> Solo da pagare</label>${actionButton('Scadenza','add-deadline','plus','primary')}</section><section class="content-scroll"><div class="deadline-list"><div class="amount-summary"><div><span class="small muted">Totale da pagare nel periodo</span><p class="small muted">${payments.length} ${payments.length===1?'pagamento':'pagamenti'}${missing?` · ${missing} senza importo`:''}</p></div><strong>${money(total)}</strong></div>${entries.map((e,i)=>`${!i||entries[i-1].occurrence!==e.occurrence?`<h3>${fmt(e.occurrence,{weekday:'long',day:'numeric',month:'long'})}</h3>`:''}<article class="deadline-row"><button class="subject" data-entry="${esc(e.id)}" data-day="${e.occurrence}"><span class="event-badge" style="${paint(e)}">${icon(eventIcon(e.title,e.category))}</span><span><strong>${esc(e.title)}</strong><p>${esc(ownerName(e))}${e.remote?' · Google':' · Locale'}</p></span></button><span class="amount ${paid(e,e.occurrence)?'paid':''}">${e.amountCents!==null?money(e.amountCents):'—'}</span>${e.category==='PAYMENT'?`<button class="soft" data-pay="${esc(e.id)}" data-day="${e.occurrence}">${icon(paid(e,e.occurrence)?'check':'card')}${paid(e,e.occurrence)?'Pagato · Annulla':'Segna pagato'}</button>`:''}</article>`).join('')}${!entries.length?'<div class="empty"><h3>Tutto in ordine.</h3><p>Nessuna scadenza corrisponde al periodo e al filtro selezionati.</p></div>':''}</div></section>`;}
 function range(){if(view==='deadlines')return [today(),addDays(today(),deadlinesDays)];const d=parseDay(selected);if(view==='month')d.setDate(1);const start=monday(dateKey(d));return[start,addDays(start,view==='month'?42:7)];}
 async function refreshGoogle(){
- if(!shared())return;
+ if(!shared()||eventDrag||moveBusy)return;
  const id=++requestNumber,[from,to]=range(),calendarId=state.calendarId;
  let changed=false;
  syncing=true;syncError='';updateStatus();
@@ -309,16 +311,117 @@ function iphoneDialog(){openModal('Anche sui vostri iPhone',`<p>Potete continuar
 function settingsDialog(){openModal('La vostra agenda',`<form id="names-form"><div class="form-row">${input('Prima persona','first',state.names[1],'text','required maxlength="40"')}${input('Seconda persona','second',state.names[2],'text','required maxlength="40"')}</div><button class="soft">Salva nomi</button><p class="small muted">I nomi personalizzati valgono per questo browser. Sugli altri dispositivi imposta gli stessi nomi nello stesso ordine.</p></form><div class="settings-item"><h3>Nuovi impegni</h3><form id="duration-settings">${input('Durata predefinita in minuti','defaultDuration',defaultDuration(),'number','required min="1" max="1440" step="1"')}<button class="soft">Salva durata</button></form><p>Si applica ai nuovi impegni su questo browser. Puoi cambiare la durata di ogni evento.</p><button id="open-drafts">Bozze salvate (${draftList().length})</button></div><div class="settings-item"><h3>Installala sul dispositivo</h3><p>Su Android usa il menu del browser e scegli Installa app o Aggiungi a schermata Home. Su iPhone usa Condividi → Aggiungi alla schermata Home.</p></div><div class="settings-item"><h3>Schermo di casa</h3><p>Dopo due minuti di inattività compare l’orologio con il prossimo impegno. Tocca lo schermo per tornare alla settimana.</p><button id="show-screen">${icon('moon')} Mostra anteprima</button></div><div class="settings-item"><h3>I vostri dati</h3><p>Gli eventi Google sono condivisi. Eventi locali e note restano in questo browser e non vengono copiati dall’app Android.</p>${actionButton('Collegamento iPhone','iphone','link')}${actionButton('Collegamento Google','google','calendar')}</div><div class="settings-item"><h3>Dimostrazione</h3><p>Aggiunge alcuni esempi locali per esplorare il calendario.</p>${actionButton('Carica esempi','demo','calendar')}<button id="clear-demo">Rimuovi solo gli esempi</button></div>`,'settings');$('#names-form').onsubmit=ev=>{ev.preventDefault();try{const f=ev.target.elements;if(!f.first.value.trim()||!f.second.value.trim())return;commit({...state,names:['Insieme',f.first.value.trim(),f.second.value.trim()]});modal.close();render();toast('Nomi aggiornati.');}catch(e){toast(e.message);}};$('#duration-settings').onsubmit=ev=>{ev.preventDefault();const duration=Number(ev.target.elements.defaultDuration.value);if(!Number.isInteger(duration)||duration<1||duration>1440)return;try{commit({...state,defaultDuration:duration});toast('Durata predefinita aggiornata.');}catch(e){toast(e.message);}};$('#open-drafts').onclick=()=>{if(draftList().length)recoverDrafts();else toast('Nessuna bozza salvata.');};$('#show-screen').onclick=()=>{modal.close();showScreen();};$('#clear-demo').onclick=()=>{try{commit({...state,entries:state.entries.filter(e=>!e.id.startsWith('demo-')),notes:state.notes.filter(e=>!e.id.startsWith('demo-'))});modal.close();render();toast('Esempi rimossi.');}catch(e){toast(e.message);}};}
 function loadDemo(){if(state.entries.some(e=>e.id.startsWith('demo-'))){toast('Gli esempi sono già presenti.');return;}const start=monday(today()),h=Math.max(8,Math.min(19,new Date().getHours())),titles=['Riordinare casa','Riunione in ufficio','Visita dal dentista','Cena con amici','Allenamento','Spesa settimanale','Compleanno di Giulia'],cats=['HOME','OUT','HEALTH','LEISURE','LEISURE','HOME','LEISURE'];const events=titles.map((title,i)=>({id:'demo-'+i,title,details:'Evento dimostrativo. Puoi modificarlo o eliminarlo.',location:'',owner:i%3,day:addDays(start,i),time:clock(h*60+(i%2)*30),endMinute:h*60+(i%2)*30+90,repeat:'NONE',allDay:false,category:cats[i],amountCents:null,paid:false}));events.push({id:'demo-payment',title:'Assicurazione auto',details:'Esempio di scadenza ricorrente.',location:'',owner:0,day:today(),time:'00:00',endMinute:1440,repeat:'YEARLY',allDay:true,category:'PAYMENT',amountCents:32000,paid:false});events.push({...events[2],id:'demo-overlap',title:'Ritiro esami',time:clock(h*60+45),endMinute:h*60+105});try{commit({...state,entries:[...state.entries,...events],notes:[...state.notes,{id:'demo-note',title:'Idee per il fine settimana',details:'Una gita fuori porta e un pranzo insieme.',owner:0,done:false}]});view='week';selected=today();centerTimeline=true;if(modal.open)modal.close();render();toast('Esempi locali caricati. Non vengono inviati a Google.');}catch(e){toast(e.message);}}
 function bindActions(root){root.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>{if(view===b.dataset.view)return;view=b.dataset.view;query='';render(1);void refreshGoogle();});root.querySelectorAll('[data-action]').forEach(b=>b.onclick=()=>{const action=b.dataset.action;if(action==='close'){modal.close();return;}if(action==='add'){newEvent();return;}if(action==='add-deadline'){newEvent(today());return;}if(action==='add-note'){editNote();return;}if(action==='reconnect'||action==='reconnect-account'){void reconnectGoogle(b,action==='reconnect-account');return;}if(action==='google'){googleDialog();return;}if(action==='iphone'){iphoneDialog();return;}if(action==='settings'){settingsDialog();return;}if(action==='demo'){loadDemo();return;}if(action==='now'){const shell=$('.week-shell');if(shell)shell.scrollTo({top:currentTimeTop(shell),behavior:scrollBehavior()});return;}if(action==='refresh'){if(shared())void refreshGoogle();else googleDialog();return;}if(['previous','next','today'].includes(action)){if(action==='today')selected=today();else if(view==='month'){const d=parseDay(selected);d.setDate(1);d.setMonth(d.getMonth()+(action==='next'?1:-1));selected=dateKey(d);}else selected=addDays(selected,action==='next'?7:-7);centerTimeline=action==='today';render(action==='previous'?-1:1);void refreshGoogle();}});}
-function resetIdle(){clearTimeout(idleTimer);if(!modal.open&&!document.hidden)idleTimer=setTimeout(showScreen,120000);}
+function canMoveEvent(e){return !e.allDay&&(!e.remote||e.endDay===addDays(e.day,1))&&e.endMinute>minutes(e.time)&&e.endMinute-minutes(e.time)<=1440;}
+function showMoveUndo(){
+ let notice=$('#move-notice');if(!notice){notice=document.createElement('div');notice.id='move-notice';notice.setAttribute('role','status');notice.setAttribute('aria-live','polite');document.body.append(notice);}
+ notice.hidden=!moveUndo;if(!moveUndo)return;
+ notice.innerHTML=`<div><strong>Impegno spostato</strong><span>${esc(moveUndo.title)} · ${fmt(moveUndo.day,{weekday:'short',day:'numeric',month:'short'})} · ${clock(moveUndo.start)}</span></div><button id="undo-move" class="soft" ${moveBusy?'disabled':''}>Annulla spostamento</button><button id="dismiss-move" class="icon-only" aria-label="Chiudi avviso" ${moveBusy?'disabled':''}>${icon('close')}</button>`;
+ $('#undo-move').onclick=()=>void undoMove();$('#dismiss-move').onclick=()=>{moveUndo=null;showMoveUndo();};
+}
+async function saveMove(e,fromDay,toDay,start){
+ if(moveBusy)return;const duration=e.endMinute-minutes(e.time);if(fromDay===toDay&&start===minutes(e.time))return;
+ moveBusy=true;showMoveUndo();
+ try{
+  const moved={...e,day:toDay,time:clock(start),endMinute:start+duration};
+  if(e.remote){
+   if(!shared())throw Error('Ricollega Google prima di spostare l’impegno. Nessuno spostamento è stato salvato.');
+   if(!e.raw?.etag)throw Error('Aggiorna il calendario prima di spostare questo evento.');
+   const calendarId=state.calendarId,path=`calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(e.id)}`;
+   const zone=Intl.DateTimeFormat().resolvedOptions().timeZone;
+   const body={start:{dateTime:new Date(`${toDay}T${moved.time}:00`).toISOString(),timeZone:zone},end:{dateTime:new Date(`${toDay}T${clock(moved.endMinute)}:00`).toISOString(),timeZone:zone}};
+   const result=await googleCalendar.api(path,{method:'PATCH',body,etag:e.raw.etag});
+   moveUndo={kind:'google',path,calendarId,etag:result.etag,before:{start:e.raw.start,end:e.raw.end},title:e.title,day:toDay,fromDay,start};
+  }else{
+   const current=state.entries.find(x=>x.id===e.id);if(JSON.stringify(current)!==JSON.stringify(e))throw Error('L’impegno è cambiato. Aggiorna il calendario e riprova.');
+   const single=e.repeat!=='NONE';
+   const after=single?[{...e,skipped:[...(e.skipped??[]),fromDay]},{...moved,id:crypto.randomUUID(),repeat:'NONE',skipped:[],paidDates:[],paid:paid(e,fromDay)}]:[moved];
+   commit({...state,entries:[...state.entries.filter(x=>x.id!==e.id),...after]});
+   moveUndo={kind:'local',before:[e],after,title:e.title,day:toDay,fromDay,start};
+  }
+  selected=toDay;
+ }catch(error){toast(error.message);}
+ finally{moveBusy=false;render();showMoveUndo();if(shared())void refreshGoogle();resetIdle();}
+}
+async function undoMove(){
+ const undo=moveUndo;if(!undo||moveBusy||eventDrag)return;moveBusy=true;showMoveUndo();
+ try{
+  if(undo.kind==='google'){
+   if(!shared()||state.calendarId!==undo.calendarId)throw Error('Ricollega il calendario originale Google, poi premi Annulla spostamento.');
+   if(!undo.etag)throw Error('Google non ha restituito la versione dell’evento. Usa Modifica per ripristinare l’orario.');
+   await googleCalendar.api(undo.path,{method:'PATCH',body:undo.before,etag:undo.etag});
+  }else{
+   if(undo.after.some(e=>JSON.stringify(state.entries.find(x=>x.id===e.id))!==JSON.stringify(e)))throw Error('L’impegno è stato modificato dopo lo spostamento. Annullamento interrotto per conservare le modifiche.');
+   commit({...state,entries:[...state.entries.filter(x=>!undo.after.some(e=>e.id===x.id)),...undo.before]});
+  }
+  selected=undo.fromDay;moveUndo=null;toast('Spostamento annullato.');
+ }catch(error){toast(error.message);}
+ finally{moveBusy=false;render();showMoveUndo();if(shared())void refreshGoogle();resetIdle();}
+}
+function bindEventDrag(button){
+ const entry=findEntry(button.dataset.entry);if(!entry||!canMoveEvent(entry))return;
+ button.addEventListener('lostpointercapture',ev=>{if(ev.target===button&&eventDrag?.button===button&&!button.hasPointerCapture(ev.pointerId))endEventDrag();});
+ button.classList.add('movable');button.title='Trascina per spostare · su touchscreen usa la maniglia';button.draggable=false;
+ button.addEventListener('pointerdown',ev=>{
+  if(moveBusy||eventDrag||!ev.isPrimary||ev.button!==0||modal.open)return;
+  if(ev.pointerType!=='mouse'&&!ev.target.closest('.event-drag-handle'))return;
+  const rect=button.getBoundingClientRect(),shell=button.closest('.week-shell');
+  eventDrag={button,entry,fromDay:button.dataset.day,id:ev.pointerId,x:ev.clientX,y:ev.clientY,originX:ev.clientX,originY:ev.clientY,offset:ev.clientY-rect.top,shell,active:false,target:null,edgeAt:0};
+  gridTap=null;resetIdle();
+ });
+}
+function drawEventDrag(){
+ const d=eventDrag;if(!d?.active)return;
+ const shellRect=d.shell.getBoundingClientRect(),header=d.shell.querySelector('.week-header').getBoundingClientRect(),tracks=[...d.shell.querySelectorAll('[data-track]')];
+ const track=tracks.find(t=>{const r=t.getBoundingClientRect();return d.x>=Math.max(r.left,shellRect.left+52)&&d.x<Math.min(r.right,shellRect.right);});
+ const valid=track&&d.y>=header.bottom&&d.y<shellRect.bottom&&d.x<shellRect.right;
+ d.target=null;
+ if(valid){
+  const length=d.entry.endMinute-minutes(d.entry.time),y=d.y-track.getBoundingClientRect().top-d.offset;
+  const start=Math.max(0,Math.min(Math.round(y/64*60/15)*15,Math.floor((1440-length)/15)*15));
+  d.target={day:track.dataset.track,start};track.append(d.ghost);d.ghost.style.top=start/60*64+'px';d.ghost.style.height=Math.max(25,length/60*64-3)+'px';d.ghost.hidden=false;
+  d.ghost.innerHTML=`<strong>${clock(start)}–${clock(start+length)}</strong><span>${esc(d.entry.title)}</span>`;
+  d.tip.textContent=`${fmt(d.target.day,{weekday:'short',day:'numeric',month:'short'})} · ${clock(start)}–${clock(start+length)} · Rilascia per spostare`;
+ }else{d.ghost.hidden=true;d.tip.textContent='Torna sulla griglia per spostare · Esc per annullare';}
+}
+function dragFrame(){
+ const d=eventDrag;if(!d?.active)return;
+ const r=d.shell.getBoundingClientRect(),header=d.shell.querySelector('.week-header').getBoundingClientRect();
+ if(d.y>header.bottom&&d.y<header.bottom+36)d.shell.scrollTop-=8;
+ else if(d.y>r.bottom-36&&d.y<r.bottom+20)d.shell.scrollTop+=8;
+ const edge=d.x<r.left+76?-1:d.x>r.right-22?1:0;
+ if(edge!==d.edge){d.edge=edge;d.edgeAt=performance.now();}
+ if(edge&&performance.now()-d.edgeAt>600)d.shell.scrollLeft+=edge*8;
+ drawEventDrag();d.frame=requestAnimationFrame(dragFrame);
+}
+function endEventDrag(){
+ const d=eventDrag;if(!d)return;cancelAnimationFrame(d.frame);d.ghost?.remove();d.tip?.remove();d.button.classList.remove('drag-source');d.shell.classList.remove('dragging-events');
+ eventDrag=null;if(d.button.hasPointerCapture(d.id))d.button.releasePointerCapture(d.id);if(d.active)suppressDragClickUntil=performance.now()+500;resetIdle();return d;
+}
+document.addEventListener('pointermove',ev=>{
+ const d=eventDrag;if(!d||d.id!==ev.pointerId)return;d.x=ev.clientX;d.y=ev.clientY;
+ if(!d.active&&Math.hypot(d.x-d.originX,d.y-d.originY)>6){
+  d.active=true;gridTap=null;d.button.setPointerCapture(d.id);d.button.classList.add('drag-source');d.shell.classList.add('dragging-events');
+  d.ghost=document.createElement('div');d.ghost.className='drag-preview';d.ghost.setAttribute('aria-hidden','true');d.ghost.style.cssText=paint(d.entry);d.shell.querySelector('[data-track]').append(d.ghost);
+  d.tip=document.createElement('div');d.tip.id='drag-tip';d.tip.setAttribute('role','status');document.body.append(d.tip);dragFrame();
+ }
+ if(d.active){ev.preventDefault();drawEventDrag();}
+},{passive:false});
+document.addEventListener('pointerup',ev=>{const d=eventDrag;if(!d||d.id!==ev.pointerId)return;if(d.active){ev.preventDefault();drawEventDrag();}const ended=endEventDrag();if(ended.active&&ended.target)void saveMove(ended.entry,ended.fromDay,ended.target.day,ended.target.start);});
+document.addEventListener('pointercancel',ev=>{if(eventDrag?.id===ev.pointerId)endEventDrag();});
+document.addEventListener('pointerdown',ev=>{if(!ev.isPrimary)endEventDrag();},true);
+document.addEventListener('keydown',ev=>{if(ev.key==='Escape'&&eventDrag){ev.preventDefault();endEventDrag();}},true);
+document.addEventListener('click',ev=>{if(performance.now()<suppressDragClickUntil&&ev.target.closest('.event,.day-track')){ev.preventDefault();ev.stopImmediatePropagation();}},true);
+window.addEventListener('blur',endEventDrag);
+function resetIdle(){clearTimeout(idleTimer);if(!modal.open&&!eventDrag&&!moveBusy&&!document.hidden)idleTimer=setTimeout(showScreen,120000);}
 function showScreen(){if(modal.open||document.hidden)return;const screen=$('#screensaver');const now=new Date();let next;for(let i=0;i<7&&!next;i++){const d=addDays(today(),i);next=itemsFor(d,false).find(e=>!e.allDay&&(i>0||e.finish>now.getHours()*60+now.getMinutes()));}screen.className=now.getHours()>=22||now.getHours()<7?'night':'';screen.innerHTML=`<div class="eyebrow">Agenda di casa</div><div class="screen-time">${clock(now.getHours()*60+now.getMinutes())}</div><div class="screen-date">${fmt(today(),{weekday:'long',day:'numeric',month:'long'})}</div><div class="screen-next"><span class="eyebrow">${next?'Il prossimo momento':'Un momento per voi'}</span><h2>${next?esc(next.title):'La giornata è tutta da scrivere.'}</h2>${next?`<p>${fmt(next.occurrence,{weekday:'long',day:'numeric',month:'long'})} · ${clock(next.start)} · ${esc(ownerName(next))}</p>`:''}</div><p class="screen-hint">Tocca per tornare alla settimana</p>`;screen.hidden=false;}
 function closeScreen(){if($('#screensaver').hidden)return;$('#screensaver').hidden=true;view='week';selected=today();query='';centerTimeline=true;render();void refreshGoogle();resetIdle();}
 $('#screensaver').onclick=closeScreen;$('#screensaver').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();closeScreen();}};
 ['pointerdown','keydown','wheel','touchstart'].forEach(event=>document.addEventListener(event,resetIdle,{passive:true}));
 window.addEventListener('pagehide',persistDraft);
 document.addEventListener('pointerdown',e=>{if(!e.isPrimary)gridTap=null;},true);
-document.addEventListener('visibilitychange',()=>{if(document.hidden)persistDraft();resetIdle();if(!document.hidden){updateNow();if(shared())void refreshGoogle();}});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){persistDraft();endEventDrag();}resetIdle();if(!document.hidden){updateNow();if(shared())void refreshGoogle();}});
 setInterval(()=>{updateNow();if(!$('#screensaver').hidden)showScreen();},60000);
-setInterval(()=>{if(!document.hidden&&sessionStamp!==sessionKey())render();if(!document.hidden&&navigator.onLine&&!modal.open&&!syncing&&shared()&&Date.now()>=nextAutoSync)void refreshGoogle();},1000);
+setInterval(()=>{if(!document.hidden&&sessionStamp!==sessionKey())render();if(!document.hidden&&navigator.onLine&&!modal.open&&!eventDrag&&!moveBusy&&!syncing&&shared()&&Date.now()>=nextAutoSync)void refreshGoogle();},1000);
 window.addEventListener('online',()=>{nextAutoSync=0;if(!document.hidden&&!syncing&&shared())void refreshGoogle();});
 render();resetIdle();if(draftList().length)recoverDrafts();if(state.calendarId)void googleCalendar.prepareGoogle().catch(()=>{});
 if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
