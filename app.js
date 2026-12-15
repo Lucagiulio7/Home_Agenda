@@ -1,6 +1,6 @@
 import {categories,repeats,dateKey,parseDay,addDays,monday,minutes,clock,money,cents,occurs,onDay,layout,eventIcon,normalize} from './core.js';
 import {icon} from './icons.js';
-import * as googleCalendar from './google.js?v=15';
+import * as googleCalendar from './google.js?v=16';
 
 const $=(s,root=document)=>root.querySelector(s);
 const app=$('#app'),modal=$('#modal');
@@ -194,7 +194,7 @@ function weekHTML(start){
  <div class="week-body"><div class="time-axis">${Array.from({length:23},(_,h)=>`<span class="hour-label" style="top:${(h+1)*64}px">${clock((h+1)*60)}</span>`).join('')}<span class="now-label"></span></div>${days.map(d=>`
   <div class="day-track ${d===today()?'today':''} ${parseDay(d).getDay()%6===0?'weekend':''}" data-track="${d}" aria-label="${esc(fmt(d,{weekday:'long',day:'numeric',month:'long'}))}">
    ${layout(itemsFor(d).filter(e=>!e.allDay)).map(e=>`<button class="event ${e.finish-e.start<35?'short':''} ${e.finish-e.start<=60?'compact':''} ${e.lanes>=3?'crowded':''}" data-entry="${esc(e.id)}" data-day="${d}" style="${paint(e)};top:${e.start/60*64}px;height:${Math.max(21,(e.finish-e.start)/60*64-3)}px;left:calc(${e.lane/e.lanes*100}% + 3px);width:calc(${100/e.lanes}% - 6px)" aria-label="${esc(e.title)}, ${clock(e.start)}–${clock(e.finish)}, ${esc(ownerName(e))}">
-    ${icon(eventIcon(e.title,e.category))}${canMoveEvent(e)?'<span class="event-drag-handle" title="Trascina per spostare" aria-hidden="true"><svg viewBox="0 0 16 24"><path d="M5 6h0m6 0h0M5 12h0m6 0h0M5 18h0m6 0h0" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg></span>':''}<span class="event-copy"><span class="event-time">${e.lanes>=3?clock(e.start):clock(e.start)+'–'+clock(e.finish)}</span><span class="event-title">${esc(e.title)}</span><span class="event-owner">${esc(ownerName(e))}${e.remote?' · Google':''}</span></span>
+    ${icon(eventIcon(e.title,e.category))}${canMoveEvent(e)?'<span class="event-drag-handle" title="Trascina per spostare" aria-hidden="true"><svg viewBox="0 0 16 24"><path d="M5 6h0m6 0h0M5 12h0m6 0h0M5 18h0m6 0h0" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg></span><span class="event-resize-handle" title="Trascina per cambiare la durata" aria-hidden="true"></span>':''}<span class="event-copy"><span class="event-time">${e.lanes>=3?clock(e.start):clock(e.start)+'–'+clock(e.finish)}</span><span class="event-title">${esc(e.title)}</span><span class="event-owner">${esc(ownerName(e))}${e.remote?' · Google':''}</span></span>
    </button>`).join('')}${days.includes(today())?'<div class="now-line"></div>':''}
   </div>`).join('')}</div>`;
 }
@@ -348,28 +348,30 @@ function canMoveEvent(e){return !e.allDay&&(!e.remote||e.endDay===addDays(e.day,
 function showMoveUndo(){
  let notice=$('#move-notice');if(!notice){notice=document.createElement('div');notice.id='move-notice';notice.setAttribute('role','status');notice.setAttribute('aria-live','polite');document.body.append(notice);}
  notice.hidden=!moveUndo;if(!moveUndo)return;
- notice.innerHTML=`<div><strong>Impegno spostato</strong><span>${esc(moveUndo.title)} · ${fmt(moveUndo.day,{weekday:'short',day:'numeric',month:'short'})} · ${clock(moveUndo.start)}</span></div><button id="undo-move" class="soft" ${moveBusy?'disabled':''}>Annulla spostamento</button><button id="dismiss-move" class="icon-only" aria-label="Chiudi avviso" ${moveBusy?'disabled':''}>${icon('close')}</button>`;
+ notice.innerHTML=`<div><strong>${moveUndo.action==='resize'?'Durata aggiornata':'Impegno spostato'}</strong><span>${esc(moveUndo.title)} · ${fmt(moveUndo.day,{weekday:'short',day:'numeric',month:'short'})} · ${clock(moveUndo.start)}${moveUndo.action==='resize'?'–'+clock(moveUndo.end):''}</span></div><button id="undo-move" class="soft" ${moveBusy?'disabled':''}>${moveUndo.action==='resize'?'Annulla modifica':'Annulla spostamento'}</button><button id="dismiss-move" class="icon-only" aria-label="Chiudi avviso" ${moveBusy?'disabled':''}>${icon('close')}</button>`;
  $('#undo-move').onclick=()=>void undoMove();$('#dismiss-move').onclick=()=>{moveUndo=null;showMoveUndo();};
 }
-async function saveMove(e,fromDay,toDay,start){
- if(moveBusy)return;const duration=e.endMinute-minutes(e.time);if(fromDay===toDay&&start===minutes(e.time))return;
+async function saveMove(e,fromDay,toDay,start,resizedEnd=null){
+ if(moveBusy)return;const resizing=resizedEnd!==null,duration=e.endMinute-minutes(e.time),end=resizing?resizedEnd:start+duration,action=resizing?'resize':'move';
+ if(!Number.isInteger(end)||end<=start||end>1440)return;
+ if(resizing?end===e.endMinute:fromDay===toDay&&start===minutes(e.time))return;
  moveBusy=true;showMoveUndo();
  try{
-  const moved={...e,day:toDay,time:clock(start),endMinute:start+duration};
+  const moved={...e,day:toDay,time:clock(start),endMinute:end};
   if(e.remote){
-   if(!shared())throw Error('Ricollega Google prima di spostare l’impegno. Nessuno spostamento è stato salvato.');
-   if(!e.raw?.etag)throw Error('Aggiorna il calendario prima di spostare questo evento.');
+   if(!shared())throw Error('Ricollega Google prima di modificare l’impegno. Nessuna modifica è stata salvata.');
+   if(!e.raw?.etag)throw Error('Aggiorna il calendario prima di modificare questo evento.');
    const calendarId=state.calendarId,path=`calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(e.id)}`;
    const zone=Intl.DateTimeFormat().resolvedOptions().timeZone;
-   const body={start:{dateTime:new Date(`${toDay}T${moved.time}:00`).toISOString(),timeZone:zone},end:{dateTime:new Date(`${toDay}T${clock(moved.endMinute)}:00`).toISOString(),timeZone:zone}};
+   const body={...(!resizing?{start:{dateTime:new Date(`${toDay}T${moved.time}:00`).toISOString(),timeZone:zone}}:{}),end:{dateTime:new Date(`${toDay}T${clock(moved.endMinute)}:00`).toISOString(),timeZone:zone}};
    const result=await googleCalendar.api(path,{method:'PATCH',body,etag:e.raw.etag});
-   moveUndo={kind:'google',path,calendarId,etag:result.etag,before:{start:e.raw.start,end:e.raw.end},title:e.title,day:toDay,fromDay,start};
+   moveUndo={kind:'google',path,calendarId,etag:result.etag,before:{...(!resizing?{start:e.raw.start}:{}),end:e.raw.end},title:e.title,day:toDay,fromDay,start,end,action};
   }else{
    const current=state.entries.find(x=>x.id===e.id);if(JSON.stringify(current)!==JSON.stringify(e))throw Error('L’impegno è cambiato. Aggiorna il calendario e riprova.');
    const single=e.repeat!=='NONE';
    const after=single?[{...e,skipped:[...(e.skipped??[]),fromDay]},{...moved,id:crypto.randomUUID(),repeat:'NONE',skipped:[],paidDates:[],paid:paid(e,fromDay)}]:[moved];
    commit({...state,entries:[...state.entries.filter(x=>x.id!==e.id),...after]});
-   moveUndo={kind:'local',before:[e],after,title:e.title,day:toDay,fromDay,start};
+   moveUndo={kind:'local',before:[e],after,title:e.title,day:toDay,fromDay,start,end,action};
   }
   selected=toDay;
  }catch(error){toast(error.message);}
@@ -379,49 +381,51 @@ async function undoMove(){
  const undo=moveUndo;if(!undo||moveBusy||eventDrag)return;moveBusy=true;showMoveUndo();
  try{
   if(undo.kind==='google'){
-   if(!shared()||state.calendarId!==undo.calendarId)throw Error('Ricollega il calendario originale Google, poi premi Annulla spostamento.');
+   if(!shared()||state.calendarId!==undo.calendarId)throw Error('Ricollega il calendario originale Google, poi riprova ad annullare.');
    if(!undo.etag)throw Error('Google non ha restituito la versione dell’evento. Usa Modifica per ripristinare l’orario.');
    await googleCalendar.api(undo.path,{method:'PATCH',body:undo.before,etag:undo.etag});
   }else{
-   if(undo.after.some(e=>JSON.stringify(state.entries.find(x=>x.id===e.id))!==JSON.stringify(e)))throw Error('L’impegno è stato modificato dopo lo spostamento. Annullamento interrotto per conservare le modifiche.');
+   if(undo.after.some(e=>JSON.stringify(state.entries.find(x=>x.id===e.id))!==JSON.stringify(e)))throw Error('L’impegno è stato modificato dopo questa operazione. Annullamento interrotto per conservare le modifiche.');
    commit({...state,entries:[...state.entries.filter(x=>!undo.after.some(e=>e.id===x.id)),...undo.before]});
   }
-  selected=undo.fromDay;moveUndo=null;toast('Spostamento annullato.');
+  selected=undo.fromDay;moveUndo=null;toast(undo.action==='resize'?'Modifica della durata annullata.':'Spostamento annullato.');
  }catch(error){toast(error.message);}
  finally{moveBusy=false;render();showMoveUndo();if(shared())void refreshGoogle();resetIdle();}
 }
 function bindEventDrag(button){
  const entry=findEntry(button.dataset.entry);if(!entry||!canMoveEvent(entry))return;
  button.addEventListener('lostpointercapture',ev=>{if(ev.target===button&&eventDrag?.button===button&&!button.hasPointerCapture(ev.pointerId))endEventDrag();});
- button.classList.add('movable');button.title='Trascina per spostare · su touchscreen usa la maniglia';button.draggable=false;
+ button.classList.add('movable');button.title='Trascina per spostare · bordo inferiore per la durata';button.draggable=false;
  button.addEventListener('pointerdown',ev=>{
   if(moveBusy||eventDrag||!ev.isPrimary||ev.button!==0||modal.open)return;
-  if(ev.pointerType!=='mouse'&&!ev.target.closest('.event-drag-handle'))return;
+  const mode=ev.target.closest('.event-resize-handle')?'resize':'move';
+  if(ev.pointerType!=='mouse'&&!ev.target.closest('.event-drag-handle,.event-resize-handle'))return;
   const rect=button.getBoundingClientRect(),shell=button.closest('.week-shell');
-  eventDrag={button,entry,fromDay:button.dataset.day,id:ev.pointerId,x:ev.clientX,y:ev.clientY,originX:ev.clientX,originY:ev.clientY,offset:ev.clientY-rect.top,shell,active:false,target:null,edgeAt:0};
+  eventDrag={button,entry,mode,resizeOffset:ev.clientY-(button.parentElement.getBoundingClientRect().top+entry.endMinute/60*64),fromDay:button.dataset.day,id:ev.pointerId,x:ev.clientX,y:ev.clientY,originX:ev.clientX,originY:ev.clientY,offset:ev.clientY-rect.top,shell,active:false,target:null,edgeAt:0};
   gridTap=null;resetIdle();
  });
 }
 function drawEventDrag(){
  const d=eventDrag;if(!d?.active)return;
  const shellRect=d.shell.getBoundingClientRect(),header=d.shell.querySelector('.week-header').getBoundingClientRect(),tracks=[...d.shell.querySelectorAll('[data-track]')];
- const track=tracks.find(t=>{const r=t.getBoundingClientRect();return d.x>=Math.max(r.left,shellRect.left+52)&&d.x<Math.min(r.right,shellRect.right);});
+ const track=tracks.find(t=>{const r=t.getBoundingClientRect();return (d.mode!=='resize'||t.dataset.track===d.fromDay)&&d.x>=Math.max(r.left,shellRect.left+52)&&d.x<Math.min(r.right,shellRect.right);});
  const valid=track&&d.y>=header.bottom&&d.y<shellRect.bottom&&d.x<shellRect.right;
  d.target=null;
  if(valid){
-  const length=d.entry.endMinute-minutes(d.entry.time),y=d.y-track.getBoundingClientRect().top-d.offset;
-  const start=Math.max(0,Math.min(Math.round(y/64*60/15)*15,Math.floor((1440-length)/15)*15));
-  d.target={day:track.dataset.track,start};track.append(d.ghost);d.ghost.style.top=start/60*64+'px';d.ghost.style.height=Math.max(25,length/60*64-3)+'px';d.ghost.hidden=false;
-  d.ghost.innerHTML=`<strong>${clock(start)}–${clock(start+length)}</strong><span>${esc(d.entry.title)}</span>`;
-  d.tip.textContent=`${fmt(d.target.day,{weekday:'short',day:'numeric',month:'short'})} · ${clock(start)}–${clock(start+length)} · Rilascia per spostare`;
- }else{d.ghost.hidden=true;d.tip.textContent='Torna sulla griglia per spostare · Esc per annullare';}
+  const resizing=d.mode==='resize',length=d.entry.endMinute-minutes(d.entry.time),y=d.y-track.getBoundingClientRect().top-(resizing?d.resizeOffset:d.offset);
+  const start=resizing?minutes(d.entry.time):Math.max(0,Math.min(Math.round(y/64*60/15)*15,Math.floor((1440-length)/15)*15));
+  const end=resizing?Math.max(Math.min(start+15,1440),Math.min(1440,Math.round(y/64*60/15)*15)):start+length;
+  d.target={day:track.dataset.track,start,end};track.append(d.ghost);d.ghost.style.top=start/60*64+'px';d.ghost.style.height=Math.max(25,(end-start)/60*64-3)+'px';d.ghost.hidden=false;
+  d.ghost.innerHTML=`<strong>${clock(start)}–${clock(end)}${resizing?' · '+(end-start)+' min':''}</strong><span>${esc(d.entry.title)}</span>`;
+  d.tip.textContent=`${fmt(d.target.day,{weekday:'short',day:'numeric',month:'short'})} · ${clock(start)}–${clock(end)} · ${resizing?'Rilascia per cambiare la durata':'Rilascia per spostare'}`;
+ }else{d.ghost.hidden=true;d.tip.textContent=d.mode==='resize'?'Torna sul giorno originale · Esc per annullare':'Torna sulla griglia per spostare · Esc per annullare';}
 }
 function dragFrame(){
  const d=eventDrag;if(!d?.active)return;
  const r=d.shell.getBoundingClientRect(),header=d.shell.querySelector('.week-header').getBoundingClientRect();
  if(d.y>header.bottom&&d.y<header.bottom+36)d.shell.scrollTop-=8;
  else if(d.y>r.bottom-36&&d.y<r.bottom+20)d.shell.scrollTop+=8;
- const edge=d.x<r.left+76?-1:d.x>r.right-22?1:0;
+ const edge=d.mode==='resize'?0:d.x<r.left+76?-1:d.x>r.right-22?1:0;
  if(edge!==d.edge){d.edge=edge;d.edgeAt=performance.now();}
  if(edge&&performance.now()-d.edgeAt>600)d.shell.scrollLeft+=edge*8;
  drawEventDrag();d.frame=requestAnimationFrame(dragFrame);
@@ -432,14 +436,14 @@ function endEventDrag(){
 }
 document.addEventListener('pointermove',ev=>{
  const d=eventDrag;if(!d||d.id!==ev.pointerId)return;d.x=ev.clientX;d.y=ev.clientY;
- if(!d.active&&Math.hypot(d.x-d.originX,d.y-d.originY)>6){
+ if(!d.active&&(d.mode==='resize'?Math.abs(d.y-d.originY):Math.hypot(d.x-d.originX,d.y-d.originY))>6){
   d.active=true;gridTap=null;d.button.setPointerCapture(d.id);d.button.classList.add('drag-source');d.shell.classList.add('dragging-events');
-  d.ghost=document.createElement('div');d.ghost.className='drag-preview';d.ghost.setAttribute('aria-hidden','true');d.ghost.style.cssText=paint(d.entry);d.shell.querySelector('[data-track]').append(d.ghost);
+  d.ghost=document.createElement('div');d.ghost.className='drag-preview'+(d.mode==='resize'?' resize-preview':'');d.ghost.setAttribute('aria-hidden','true');d.ghost.style.cssText=paint(d.entry);d.shell.querySelector('[data-track]').append(d.ghost);
   d.tip=document.createElement('div');d.tip.id='drag-tip';d.tip.setAttribute('role','status');document.body.append(d.tip);dragFrame();
  }
  if(d.active){ev.preventDefault();drawEventDrag();}
 },{passive:false});
-document.addEventListener('pointerup',ev=>{const d=eventDrag;if(!d||d.id!==ev.pointerId)return;if(d.active){ev.preventDefault();drawEventDrag();}const ended=endEventDrag();if(ended.active&&ended.target)void saveMove(ended.entry,ended.fromDay,ended.target.day,ended.target.start);});
+document.addEventListener('pointerup',ev=>{const d=eventDrag;if(!d||d.id!==ev.pointerId)return;if(d.active){ev.preventDefault();drawEventDrag();}const ended=endEventDrag();if(ended.active&&ended.target)void saveMove(ended.entry,ended.fromDay,ended.target.day,ended.target.start,ended.mode==='resize'?ended.target.end:null);});
 document.addEventListener('pointercancel',ev=>{if(eventDrag?.id===ev.pointerId)endEventDrag();});
 document.addEventListener('pointerdown',ev=>{if(!ev.isPrimary)endEventDrag();},true);
 document.addEventListener('keydown',ev=>{if(ev.key==='Escape'&&eventDrag){ev.preventDefault();endEventDrag();}},true);
