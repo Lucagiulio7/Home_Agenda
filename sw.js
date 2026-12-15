@@ -1,5 +1,5 @@
 const PREFIX='agenda-casa-'+encodeURIComponent(self.registration.scope)+'-';
-const CACHE=PREFIX+'v16';
+const CACHE=PREFIX+'v17';
 const ASSETS=['./','./index.html','./style.css','./mobile.css','./app.js','./style.css?v=16','./mobile.css?v=16','./app.js?v=16','./core.js','./icons.js','./google.js','./google.js?v=16','./app-icon.svg','./icon-192.png','./icon-512.png','./manifest.webmanifest'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS))));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith(PREFIX)&&k!==CACHE).map(k=>caches.delete(k))))));

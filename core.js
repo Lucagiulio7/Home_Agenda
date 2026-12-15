@@ -3,6 +3,7 @@ export const categories={
  OUT:{label:'Fuori casa',full:'Impegni esterni',icon:'out',color:'#adc6ff',bg:'#233450'},
  HEALTH:{label:'Salute',full:'Salute',icon:'health',color:'#dbb7ff',bg:'#3c2b50'},
  LEISURE:{label:'Tempo libero',full:'Tempo libero',icon:'star',color:'#ffbca4',bg:'#472e2c'},
+ TUTORING:{label:'Ripetizioni',full:'Ripetizioni',icon:'tutoring',color:'#f5a9da',bg:'#49263f'},
  PAYMENT:{label:'Pagamenti',full:'Pagamenti',icon:'card',color:'#f1d58a',bg:'#40371f'},
  DEADLINE:{label:'Scadenze',full:'Scadenze',icon:'flag',color:'#9bdce3',bg:'#203c41'},
  OTHER:{label:'Altro',full:'Altro',icon:'other',color:'#d2cadf',bg:'#34303f'}
@@ -11,6 +12,7 @@ export const repeatRules={NONE:'',WEEKLY:'FREQ=WEEKLY',MONTHLY:'FREQ=MONTHLY',YE
 export const repeats={NONE:'Mai',WEEKLY:'Ogni settimana',MONTHLY:'Ogni mese',YEARLY:'Ogni anno',BIENNIAL:'Ogni due anni'};
 export const normalize=s=>String(s??'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
 const rules=[
+ ['tutoring','ripetizioni|ripetizione|tutor|tutoraggio|aiuto compiti|lezione privata|lezioni private'],
  ['tooth','dentista|dentisti|dentale|dentali|odontoiatra|pulizia denti'],
  ['car','auto|automobile|macchina|gommista|pneumatici|carrozziere|meccanico|tagliando|benzina|bollo|rca|parcheggio'],
  ['pet','veterinario|veterinaria|cane|cani|gatto|gatti|toelettatura'],

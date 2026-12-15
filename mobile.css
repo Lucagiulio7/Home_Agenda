@@ -65,7 +65,7 @@ html{touch-action:pan-x pan-y}
  .mobile-week button.is-today strong{color:var(--accent)}
  .mobile-week button[aria-pressed="true"]{background:var(--primary);color:white;box-shadow:0 3px 12px #08060e35}
  .mobile-week button[aria-pressed="true"] strong{color:white}
- .week-shell{scroll-padding-left:52px;scroll-snap-type:x mandatory;border-radius:15px;scrollbar-gutter:auto}
+ .week-shell{scroll-padding-left:52px;scroll-snap-type:x mandatory;border-radius:15px;scrollbar-gutter:auto;touch-action:pan-y}
  .google-state{position:relative}
  .google-state.connected:after{content:'';position:absolute;right:4px;top:4px;width:6px;height:6px;border-radius:50%;background:#9be1bd}
  dialog{border-radius:23px 23px 10px 10px}
