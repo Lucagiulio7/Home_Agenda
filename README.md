@@ -8,11 +8,11 @@ Apri il sito, premi **Collega Google**, accedi con il tuo account autorizzato e 
 
 Il codice non contiene eventi personali, note personali, password, token OAuth o client secret. L'ID client Google nel JavaScript è un identificativo pubblico. Le icone vengono determinate localmente dalle parole del titolo.
 
-Gli eventi salvati su Google si aggiornano dal pulsante Aggiorna e circa ogni 5 secondi mentre la pagina è visibile e collegata a Google. Note ed eventi locali restano nel browser di quel dispositivo. Non vengono migrati automaticamente dal precedente indirizzo.
+Gli eventi salvati su Google si aggiornano dal pulsante Aggiorna e circa ogni 5 secondi mentre la pagina è visibile e collegata a Google. Le note locali e gli eventi locali restano nel browser di quel dispositivo. Bacheca condivisa e spesa usano un archivio privato Supabase, con accesso Google separato e modifiche offline in attesa. Non vengono migrati automaticamente dal precedente indirizzo.
 
 ## Pubblicazione gratuita
 
-In Settings → Pages scegliere **Deploy from a branch**, ramo **main**, cartella **/(root)**. Non sono necessarie build, Actions a pagamento, server, database o un dominio acquistato.
+In Settings → Pages scegliere **Deploy from a branch**, ramo **main**, cartella **/(root)**. Il calendario non richiede un server applicativo. Bacheca e spesa usano il piano Free di Supabase. Non sono necessari Actions a pagamento o un dominio acquistato.
 
 Il client Google deve autorizzare l'origine HTTPS del sito, senza il percorso del repository. L'accesso resta limitato agli utenti di prova configurati in Google Cloud finché l'app è in modalità test. Il collegamento iPhone va verificato sui dispositivi reali.
 
