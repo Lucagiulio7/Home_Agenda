@@ -3,6 +3,8 @@ export const categories={
  HEALTH:{label:'Salute',full:'Salute',icon:'health',color:'#c8adff',bg:'#463264'},
  SPORT:{label:'Sport',full:'Sport',icon:'fitness',color:'#90cef8',bg:'#214b68'},
  HOME:{label:'Faccende di casa',full:'Faccende di casa',icon:'home',color:'#90e0b0',bg:'#25543b'},
+ WORK:{label:'Lavoro',full:'Lavoro',icon:'work',color:'#b4bfff',bg:'#303c69'},
+ AUTO:{label:'Auto e manutenzione',full:'Auto e manutenzione',icon:'car',color:'#ffb25f',bg:'#593a1e'},
  TUTORING:{label:'Ripetizioni',full:'Ripetizioni',icon:'tutoring',color:'#f5a9da',bg:'#49263f'},
  PAYMENT:{label:'Pagamenti',full:'Pagamenti',icon:'card',color:'#f1d58a',bg:'#40371f'},
  DEADLINE:{label:'Scadenze',full:'Scadenze',icon:'flag',color:'#9bdce3',bg:'#203c41'},
@@ -18,7 +20,9 @@ const categoryRules=[
  ['HEALTH',/\b(?:dentista|odontoiatra|pulizia denti|medico|medica|visita|visite|esami|analisi|ospedale|fisioterapia|terapia|vaccino|controllo medico)\b/],
  ['SPORT',/\b(?:sport|palestra|allenamento|fitness|yoga|pilates|corsa|correre|nuoto|piscina|tennis|calcio|padel|bicicletta|bici|calcetto|trekking)\b/],
  ['DINNER',/\b(?:cena|cene|ristorante|pizzeria|pizza)\b/],
- ['HOME',/\b(?:pulizia|pulizie|pulire|riordinare|riordino|bucato|lavatrice|stirare|lavastoviglie|rifiuti|spesa|supermercato|idraulico|elettricista|caldaia|faccende)\b/]
+ ['HOME',/\b(?:pulizia|pulizie|pulire|riordinare|riordino|bucato|lavatrice|stirare|lavastoviglie|rifiuti|spesa|supermercato|idraulico|elettricista|caldaia|faccende)\b/],
+ ['AUTO',/\b(?:auto|automobile|macchina|revisione|tagliando|gommista|meccanico|officina|pneumatici|carrozziere|cambio gomme|autolavaggio|bollo|rca|manutenzione|riparazione|riparare)\b/],
+ ['WORK',/\b(?:lavoro|ufficio|riunione|riunioni|meeting|call|colloquio|conferenza|smart working|turno|trasferta|cliente|clienti)\b/]
 ];
 export function resolveCategory(title,saved='OTHER',source){
  const known=Object.hasOwn(categories,saved);
@@ -29,7 +33,7 @@ export function resolveCategory(title,saved='OTHER',source){
 const rules=[
  ['tutoring','ripetizioni|ripetizione|tutor|tutoraggio|aiuto compiti|lezione privata|lezioni private'],
  ['tooth','dentista|dentisti|dentale|dentali|odontoiatra|pulizia denti'],
- ['car','auto|automobile|macchina|gommista|pneumatici|carrozziere|meccanico|tagliando|benzina|bollo|rca|parcheggio'],
+ ['car','auto|automobile|macchina|gommista|pneumatici|carrozziere|meccanico|tagliando|revisione|officina|cambio gomme|autolavaggio|benzina|bollo|rca|parcheggio'],
  ['pet','veterinario|veterinaria|cane|cani|gatto|gatti|toelettatura'],
  ['cake','compleanno|compleanni|anniversario|anniversari|torta'],
  ['cart','spesa|supermercato|alimentari|shopping|mercato'],
