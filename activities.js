@@ -31,4 +31,4 @@ export const activityCatalog=[
  ['maintenance','Manutenzione','AUTO','tools','#e9c090','manutenzione|riparazione|riparare'],
  ['work','Lavoro','WORK','work','#b4bfff','riunione|riunioni|ufficio|meeting|call|colloquio|conferenza|lavoro|trasferta|smart working|turno']
 ].map(([id,label,category,icon,color,words])=>({id,label,category,icon,color,keywords:words.split('|'),pattern:new RegExp(`\\b(?:${words})\\b`)}));
-export function findActivity(title){const text=String(title??'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ');return activityCatalog.find(a=>a.pattern.test(text));}
+export function findActivity(title){const text=String(title??'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ');const birthday=activityCatalog.find(a=>a.id==='birthday');return birthday.pattern.test(text)?birthday:activityCatalog.find(a=>a.pattern.test(text));}

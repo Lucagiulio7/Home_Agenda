@@ -1,5 +1,5 @@
-import {findActivity} from './activities.js?v=26';
-export {activityCatalog} from './activities.js?v=26';
+import {findActivity} from './activities.js?v=27';
+export {activityCatalog} from './activities.js?v=27';
 export const categories={
  DINNER:{label:'Cena',full:'Cena',icon:'food',color:'#ffb79b',bg:'#63392f'},
  HEALTH:{label:'Salute',full:'Salute',icon:'health',color:'#c8adff',bg:'#463264'},
@@ -66,7 +66,7 @@ export function occurs(e,day){
  const a=parseDay(e.day),b=parseDay(day);
  switch(e.repeat){case 'WEEKLY':return a.getDay()===b.getDay();case 'MONTHLY':return a.getDate()===b.getDate();case 'YEARLY':return e.day.slice(5)===day.slice(5);case 'BIENNIAL':return e.day.slice(5)===day.slice(5)&&(b.getFullYear()-a.getFullYear())%2===0;default:return false;}
 }
-export function onDay(e,day){return {...e,occurrence:day,start:e.remote&&day>e.day?0:minutes(e.time),finish:e.remote&&day<addDays(e.endDay,-1)?1440:e.endMinute};}
+export function onDay(e,day){return {...e,occurrence:day,start:e.remote&&day>e.day?0:minutes(e.time),finish:e.durationUnspecified?Math.min(minutes(e.time)+1,1440):e.remote&&day<addDays(e.endDay,-1)?1440:e.endMinute};}
 export function layout(events){
  const sorted=events.slice().sort((a,b)=>a.start-b.start||a.finish-b.finish);const result=[];
  let group=[],end=-1;
@@ -80,12 +80,14 @@ export function fromGoogle(g){
  let endMinute=end?end.getHours()*60+end.getMinutes():1440;
  if(end&&endMinute>0)endDay=addDays(endDay,1);
  if(endDay<=day)endDay=addDays(day,1);
- return {id:g.id,title:g.summary||'Senza titolo',details:g.description||'',location:g.location||'',day,endDay,time:start?clock(start.getHours()*60+start.getMinutes()):'00:00',endMinute:endMinute||1440,allDay:!!g.start.date,category:resolveCategory(g.summary,shared.agendaCategory,categorySource),categorySource,owner:['0','1','2'].includes(shared.agendaOwner)?Number(shared.agendaOwner):0,amountCents:shared.agendaAmount&&/^\d+$/.test(shared.agendaAmount)?Number(shared.agendaAmount):null,paid:shared.agendaPaid==='true',repeat:'NONE',reminder:reminderFromGoogle(g.reminders),remote:true,recurring:!!g.recurringEventId,raw:g};
+ return {id:g.id,title:g.summary||'Senza titolo',details:g.description||'',location:g.location||'',day,endDay,time:start?clock(start.getHours()*60+start.getMinutes()):'00:00',endMinute:endMinute||1440,durationUnspecified:g.endTimeUnspecified===true||shared.agendaDurationUnspecified==='true',allDay:!!g.start.date,category:resolveCategory(g.summary,shared.agendaCategory,categorySource),categorySource,owner:['0','1','2'].includes(shared.agendaOwner)?Number(shared.agendaOwner):0,amountCents:shared.agendaAmount&&/^\d+$/.test(shared.agendaAmount)?Number(shared.agendaAmount):null,paid:shared.agendaPaid==='true',repeat:'NONE',reminder:reminderFromGoogle(g.reminders),remote:true,recurring:!!g.recurringEventId,raw:g};
 }
 export function toGoogle(e,previous=null){
  const start=e.allDay?{date:e.day}:{dateTime:new Date(`${e.day}T${e.time}:00`).toISOString(),timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone};
- const end=e.allDay?{date:addDays(e.day,1)}:{dateTime:new Date(`${e.day}T${clock(e.endMinute)}:00`).toISOString(),timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone};
- const body={summary:e.title,description:e.details,location:e.location,start,end,extendedProperties:{shared:{...(previous?.extendedProperties?.shared??{}),agendaCategory:e.category,agendaCategorySource:e.categorySource==='auto'?'auto':'manual',agendaOwner:String(e.owner),agendaAmount:e.amountCents===null?'':String(e.amountCents),agendaPaid:String(!!e.paid)}}};
+ const compatibilityEnd=e.durationUnspecified?Math.min(minutes(e.time)+1,1440):e.endMinute;
+ const end=e.allDay?{date:addDays(e.day,1)}:{dateTime:new Date(`${e.day}T${clock(compatibilityEnd)}:00`).toISOString(),timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone};
+ const body={summary:e.title,description:e.details,location:e.location,start,end,extendedProperties:{shared:{...(previous?.extendedProperties?.shared??{}),agendaCategory:e.category,agendaCategorySource:e.categorySource==='auto'?'auto':'manual',agendaOwner:String(e.owner),agendaAmount:e.amountCents===null?'':String(e.amountCents),agendaPaid:String(!!e.paid),agendaDurationUnspecified:String(!!e.durationUnspecified)}}};
+ if(Object.hasOwn(e,'durationUnspecified')||previous?.endTimeUnspecified)body.endTimeUnspecified=!!e.durationUnspecified&&!e.allDay;
  if(Object.hasOwn(e,'reminder')){const reminders=reminderToGoogle(e.reminder);if(reminders)body.reminders=reminders;}
  if(!previous&&repeatRules[e.repeat])body.recurrence=[`RRULE:${repeatRules[e.repeat]}`];return body;
 }
@@ -103,6 +105,7 @@ export function categoryAppearance(category,colors={}){
 }
 export function eventAppearance(event,preferences={}){
  const category=resolveCategory(event.title,event.category,event.categorySource),base=categoryAppearance(category,preferences.colors),activity=findActivity(event.title);
+ if(category==='DINNER'&&activity?.id==='birthday'&&preferences.activityColors!==false){const original=base.selectedColor??base.color,rose='#f3adbb',tint='#'+[1,3,5].map(i=>Math.round(parseInt(original.slice(i,i+2),16)*.65+parseInt(rose.slice(i,i+2),16)*.35).toString(16).padStart(2,'0')).join('');return {...categoryAppearance(category,{[category]:tint}),activity};}
  if(Object.hasOwn(preferences.colors??{},category)||event.categorySource==='manual'||preferences.activityColors===false||activity?.category!==category)return {...base,activity:null};
  if(activity.color===categories[category].color)return {...base,activity};
  return {...categoryAppearance(category,{[category]:activity.color}),activity};

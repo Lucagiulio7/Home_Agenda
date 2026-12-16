@@ -1,4 +1,4 @@
-import {fromGoogle,toGoogle} from './core.js?v=26';
+import {fromGoogle,toGoogle} from './core.js?v=27';
 let token='',expires=0,loading,reason='none';
 export const connected=()=>!!token&&Date.now()<expires;
 export const sessionStatus=()=>connected()?'active':token?'expired':reason;
