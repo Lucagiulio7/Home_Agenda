@@ -1,6 +1,6 @@
 const PREFIX='agenda-casa-'+encodeURIComponent(self.registration.scope)+'-';
-const CACHE=PREFIX+'v20';
-const ASSETS=['./','./index.html','./style.css','./mobile.css','./app.js','./style.css?v=20','./mobile.css?v=20','./app.js?v=20','./family.js','./family.js?v=20','./core.js','./icons.js','./google.js','./google.js?v=20','./app-icon.svg','./icon-192.png','./icon-512.png','./manifest.webmanifest'];
+const CACHE=PREFIX+'v21';
+const ASSETS=['./','./index.html','./style.css','./mobile.css','./app.js','./style.css?v=21','./mobile.css?v=21','./app.js?v=21','./family.js','./family.js?v=21','./core.js','./icons.js','./google.js','./google.js?v=21','./app-icon.svg','./icon-192.png','./icon-512.png','./manifest.webmanifest'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS))));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith(PREFIX)&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
 self.addEventListener('message',e=>{if(e.data?.type==='ACTIVATE_UPDATE')self.skipWaiting();});

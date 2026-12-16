@@ -1,7 +1,7 @@
 import {categories,repeats,dateKey,parseDay,addDays,monday,minutes,clock,money,cents,occurs,onDay,layout,eventIcon,normalize} from './core.js';
 import {icon} from './icons.js';
-import * as googleCalendar from './google.js?v=20';
-import * as family from './family.js?v=20';
+import * as googleCalendar from './google.js?v=21';
+import * as family from './family.js?v=21';
 
 const $=(s,root=document)=>root.querySelector(s);
 const app=$('#app'),modal=$('#modal');
@@ -27,7 +27,7 @@ let autoSyncFailures=0,nextAutoSync=0;
 let reconnecting=false,sessionStamp='',calendarSessionReady=false;
 let shoppingDraft='',familyUndo=null;
 let manualRefresh=false,refreshResult=null;
-const APP_VERSION=20;
+const APP_VERSION=21;
 const SYNC_INTERVAL=5000;
 const reduceMotion=()=>matchMedia('(prefers-reduced-motion:reduce)').matches;
 const scrollBehavior=()=>reduceMotion()?'instant':'smooth';
@@ -541,9 +541,9 @@ render();resetIdle();if(draftList().length)recoverDrafts();if(state.calendarId)v
 let swRegistration;
 async function offerAppUpdate(worker){
  if(!worker||document.querySelector('#app-update-banner'))return;
- try{const response=await fetch('./index.html?check='+Date.now(),{cache:'no-store'});if(!response.ok)return;const version=Number((await response.text()).match(/app\.js\?v=(\d+)/)?.[1]);if(!version||version<=APP_VERSION||document.querySelector('#app-update-banner'))return;}catch{return;}
+ let version;try{const response=await fetch('./index.html?check='+Date.now(),{cache:'no-store'});if(!response.ok)return;version=Number((await response.text()).match(/app\.js\?v=(\d+)/)?.[1]);if(!version||version<=APP_VERSION||document.querySelector('#app-update-banner'))return;}catch{return;}
  const banner=document.createElement('aside');banner.id='app-update-banner';banner.className='app-update-banner';banner.setAttribute('aria-label','Aggiornamento app');banner.innerHTML='<span>Nuova versione disponibile</span><button>Apri la nuova versione</button>';document.body.append(banner);
- banner.querySelector('button').onclick=()=>{if(modal.open||shoppingDraft.trim()){toast('Salva o chiudi ciò che stai scrivendo, poi riapri la nuova versione.');return;}let reloaded=false;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(!reloaded){reloaded=true;location.reload();}},{once:true});worker.postMessage({type:'ACTIVATE_UPDATE'});};
+ banner.querySelector('button').onclick=()=>{if(modal.open||shoppingDraft.trim()){toast('Salva o chiudi ciò che stai scrivendo, poi riapri la nuova versione.');return;}(swRegistration?.waiting??worker).postMessage({type:'ACTIVATE_UPDATE'});location.replace('./?v='+version);};
 }
 async function checkAppUpdate(){
  const b=$('#check-app-update');b.disabled=true;b.textContent='Verifica in corso…';
