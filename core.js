@@ -1,16 +1,31 @@
 export const categories={
- HOME:{label:'Casa',full:'Faccende di casa',icon:'home',color:'#9be1bd',bg:'#193b32'},
- OUT:{label:'Fuori casa',full:'Impegni esterni',icon:'out',color:'#adc6ff',bg:'#233450'},
- HEALTH:{label:'Salute',full:'Salute',icon:'health',color:'#dbb7ff',bg:'#3c2b50'},
- LEISURE:{label:'Tempo libero',full:'Tempo libero',icon:'star',color:'#ffbca4',bg:'#472e2c'},
+ DINNER:{label:'Cena',full:'Cena',icon:'food',color:'#ffb79b',bg:'#63392f'},
+ HEALTH:{label:'Salute',full:'Salute',icon:'health',color:'#c8adff',bg:'#463264'},
+ SPORT:{label:'Sport',full:'Sport',icon:'fitness',color:'#90cef8',bg:'#214b68'},
+ HOME:{label:'Faccende di casa',full:'Faccende di casa',icon:'home',color:'#90e0b0',bg:'#25543b'},
  TUTORING:{label:'Ripetizioni',full:'Ripetizioni',icon:'tutoring',color:'#f5a9da',bg:'#49263f'},
  PAYMENT:{label:'Pagamenti',full:'Pagamenti',icon:'card',color:'#f1d58a',bg:'#40371f'},
  DEADLINE:{label:'Scadenze',full:'Scadenze',icon:'flag',color:'#9bdce3',bg:'#203c41'},
- OTHER:{label:'Altro',full:'Altro',icon:'other',color:'#d2cadf',bg:'#34303f'}
+ OTHER:{label:'Altro',full:'Altro',icon:'other',color:'#d2cadf',bg:'#34303f'},
+ OUT:{label:'Fuori casa',full:'Impegni esterni · precedente',icon:'out',color:'#adc6ff',bg:'#233450',legacy:true},
+ LEISURE:{label:'Tempo libero',full:'Tempo libero · precedente',icon:'star',color:'#ffbca4',bg:'#472e2c',legacy:true}
 };
 export const repeatRules={NONE:'',WEEKLY:'FREQ=WEEKLY',MONTHLY:'FREQ=MONTHLY',YEARLY:'FREQ=YEARLY',BIENNIAL:'FREQ=YEARLY;INTERVAL=2'};
 export const repeats={NONE:'Mai',WEEKLY:'Ogni settimana',MONTHLY:'Ogni mese',YEARLY:'Ogni anno',BIENNIAL:'Ogni due anni'};
 export const normalize=s=>String(s??'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
+const categoryRules=[
+ ['TUTORING',/\b(?:ripetizioni|ripetizione|tutoraggio|aiuto compiti|lezion[ei] privat[ae])\b/],
+ ['HEALTH',/\b(?:dentista|odontoiatra|pulizia denti|medico|medica|visita|visite|esami|analisi|ospedale|fisioterapia|terapia|vaccino|controllo medico)\b/],
+ ['SPORT',/\b(?:sport|palestra|allenamento|fitness|yoga|pilates|corsa|correre|nuoto|piscina|tennis|calcio|padel|bicicletta|bici|calcetto|trekking)\b/],
+ ['DINNER',/\b(?:cena|cene|ristorante|pizzeria|pizza)\b/],
+ ['HOME',/\b(?:pulizia|pulizie|pulire|riordinare|riordino|bucato|lavatrice|stirare|lavastoviglie|rifiuti|spesa|supermercato|idraulico|elettricista|caldaia|faccende)\b/]
+];
+export function resolveCategory(title,saved='OTHER',source){
+ const known=Object.hasOwn(categories,saved);
+ if(known&&source!=='auto'&&!categories[saved].legacy&&(saved!=='OTHER'||source==='manual'))return saved;
+ const text=normalize(title).replace(/[^\p{L}\p{N}]+/gu,' ');
+ return categoryRules.find(([,rule])=>rule.test(text))?.[0]??(known&&categories[saved].legacy?saved:'OTHER');
+}
 const rules=[
  ['tutoring','ripetizioni|ripetizione|tutor|tutoraggio|aiuto compiti|lezione privata|lezioni private'],
  ['tooth','dentista|dentisti|dentale|dentali|odontoiatra|pulizia denti'],
@@ -54,15 +69,16 @@ export function layout(events){
 }
 export function fromGoogle(g){
  const shared=g.extendedProperties?.shared??{};const start=g.start.dateTime?new Date(g.start.dateTime):null;const end=g.end.dateTime?new Date(g.end.dateTime):null;
+ const categorySource=shared.agendaCategorySource??(shared.agendaCategory&&shared.agendaCategory!=='OTHER'&&Object.hasOwn(categories,shared.agendaCategory)&&!categories[shared.agendaCategory].legacy?'manual':'auto');
  const day=g.start.date??dateKey(start);let endDay=g.end.date??dateKey(end);
  let endMinute=end?end.getHours()*60+end.getMinutes():1440;
  if(end&&endMinute>0)endDay=addDays(endDay,1);
  if(endDay<=day)endDay=addDays(day,1);
- return {id:g.id,title:g.summary||'Senza titolo',details:g.description||'',location:g.location||'',day,endDay,time:start?clock(start.getHours()*60+start.getMinutes()):'00:00',endMinute:endMinute||1440,allDay:!!g.start.date,category:categories[shared.agendaCategory]?shared.agendaCategory:'OTHER',owner:['0','1','2'].includes(shared.agendaOwner)?Number(shared.agendaOwner):0,amountCents:shared.agendaAmount&&/^\d+$/.test(shared.agendaAmount)?Number(shared.agendaAmount):null,paid:shared.agendaPaid==='true',repeat:'NONE',remote:true,recurring:!!g.recurringEventId,raw:g};
+ return {id:g.id,title:g.summary||'Senza titolo',details:g.description||'',location:g.location||'',day,endDay,time:start?clock(start.getHours()*60+start.getMinutes()):'00:00',endMinute:endMinute||1440,allDay:!!g.start.date,category:resolveCategory(g.summary,shared.agendaCategory,categorySource),categorySource,owner:['0','1','2'].includes(shared.agendaOwner)?Number(shared.agendaOwner):0,amountCents:shared.agendaAmount&&/^\d+$/.test(shared.agendaAmount)?Number(shared.agendaAmount):null,paid:shared.agendaPaid==='true',repeat:'NONE',remote:true,recurring:!!g.recurringEventId,raw:g};
 }
 export function toGoogle(e,previous=null){
  const start=e.allDay?{date:e.day}:{dateTime:new Date(`${e.day}T${e.time}:00`).toISOString(),timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone};
  const end=e.allDay?{date:addDays(e.day,1)}:{dateTime:new Date(`${e.day}T${clock(e.endMinute)}:00`).toISOString(),timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone};
- const body={summary:e.title,description:e.details,location:e.location,start,end,extendedProperties:{shared:{...(previous?.extendedProperties?.shared??{}),agendaCategory:e.category,agendaOwner:String(e.owner),agendaAmount:e.amountCents===null?'':String(e.amountCents),agendaPaid:String(!!e.paid)}}};
+ const body={summary:e.title,description:e.details,location:e.location,start,end,extendedProperties:{shared:{...(previous?.extendedProperties?.shared??{}),agendaCategory:e.category,agendaCategorySource:e.categorySource==='auto'?'auto':'manual',agendaOwner:String(e.owner),agendaAmount:e.amountCents===null?'':String(e.amountCents),agendaPaid:String(!!e.paid)}}};
  if(!previous&&repeatRules[e.repeat])body.recurrence=[`RRULE:${repeatRules[e.repeat]}`];return body;
 }
