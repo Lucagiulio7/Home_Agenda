@@ -1,7 +1,7 @@
-import {categories,repeats,dateKey,parseDay,addDays,monday,minutes,clock,money,cents,occurs,onDay,layout,eventIcon,normalize,resolveCategory,categoryAppearance,eventAppearance,activityCatalog} from './core.js?v=24';
-import {icon} from './icons.js?v=24';
-import * as googleCalendar from './google.js?v=24';
-import * as family from './family.js?v=24';
+import {categories,repeats,dateKey,parseDay,addDays,monday,minutes,clock,money,cents,occurs,onDay,layout,eventIcon,normalize,resolveCategory,categoryAppearance,eventAppearance,activityCatalog} from './core.js?v=25';
+import {icon} from './icons.js?v=25';
+import * as googleCalendar from './google.js?v=25';
+import * as family from './family.js?v=25';
 
 const $=(s,root=document)=>root.querySelector(s);
 const app=$('#app'),modal=$('#modal');
@@ -30,8 +30,8 @@ let weekObserver,weekScrollTop,agendaScroll=null;
 let autoSyncFailures=0,nextAutoSync=0;
 let reconnecting=false,sessionStamp='',calendarSessionReady=false;
 let shoppingDraft='',familyUndo=null;
-let manualRefresh=false,refreshResult=null;
-const APP_VERSION=24;
+let manualRefresh=false,refreshResult=null,refreshFeedbackTimer;
+const APP_VERSION=25;
 const SYNC_INTERVAL=5000;
 const reduceMotion=()=>matchMedia('(prefers-reduced-motion:reduce)').matches;
 const scrollBehavior=()=>reduceMotion()?'instant':'smooth';
@@ -79,7 +79,8 @@ function bindGridCreation(track){
  track.onpointercancel=()=>{gridTap=null;};
  track.onpointerup=e=>{const tap=gridTap;gridTap=null;if(!tap||tap.track!==track||tap.id!==e.pointerId||e.target!==track||performance.now()-tap.at>650)return;const shell=track.closest('.week-shell');if(Math.abs(shell.scrollTop-tap.top)>2||Math.abs(shell.scrollLeft-tap.left)>2)return;const minute=Math.floor((e.clientY-track.getBoundingClientRect().top)/64*4)*15;newEvent(track.dataset.track,Math.max(0,Math.min(minute,1425)));};
 }
-const allEntries=()=>[...state.entries,...remote].map(e=>({...e,category:resolveCategory(e.title,e.category,e.categorySource),categorySource:e.categorySource??(!e.category||e.category==='OTHER'||e.category==='LEISURE'||categories[e.category]?.legacy?'auto':'manual')}));
+const presentationEntry=e=>({...e,category:resolveCategory(e.title,e.category,e.categorySource),categorySource:e.categorySource??(!e.category||e.category==='OTHER'||e.category==='LEISURE'||categories[e.category]?.legacy?'auto':'manual')});
+const allEntries=()=>[...state.entries,...remote].map(presentationEntry);
 const paid=(e,day)=>e.remote||e.repeat==='NONE'?!!e.paid:(e.paidDates??[]).includes(day);
 const matches=e=>(owner==='all'||e.owner===0||String(e.owner)===owner)&&(category==='all'||e.category===category)&&(!query||normalize(e.title+' '+e.details).includes(normalize(query)));
 const itemsFor=(day,filter=true)=>allEntries().filter(e=>occurs(e,day)&&(!filter||matches(e))).map(e=>onDay(e,day)).sort((a,b)=>a.start-b.start||a.title.localeCompare(b.title));
@@ -144,8 +145,8 @@ function render(direction=0){
   shell.scrollTop=centerTimeline||weekScrollTop===undefined?currentTimeTop(shell):weekScrollTop;
   weekScrollTop=shell.scrollTop;
   const readDay=()=>{if(!shell.isConnected||shell.hidden||!mobile())return;const days=[...shell.querySelectorAll('[data-track]')],width=Number.parseFloat(shell.style.getPropertyValue('--day-width'));const day=days[Math.max(0,Math.min(6,Math.round(shell.scrollLeft/width)))];if(day){selected=day.dataset.track;updateMobileSelection();}};
-  const settled=()=>{clearTimeout(settleTimer);targetDay=null;readDay();};
-  shell.onscroll=()=>{weekScrollTop=shell.scrollTop;if(!targetDay)readDay();clearTimeout(settleTimer);settleTimer=setTimeout(settled,140);};
+  const settled=()=>{clearTimeout(settleTimer);targetDay=null;};
+  shell.onscroll=()=>{weekScrollTop=shell.scrollTop;if(eventDrag?.active)readDay();clearTimeout(settleTimer);settleTimer=setTimeout(settled,140);};
   shell.addEventListener('scrollend',settled);
   shell.addEventListener('pointerdown',()=>{targetDay=null;},{passive:true});
   shell.addEventListener('wheel',()=>{targetDay=null;},{passive:true});
@@ -155,20 +156,24 @@ function render(direction=0){
   shell.addEventListener('touchstart',ev=>{
    daySwipe=null;
    if(!mobile()||ev.touches.length!==1||ev.target.closest('.event-drag-handle,.event-resize-handle'))return;
-   const t=ev.touches[0];daySwipe={id:t.identifier,x:t.clientX,y:t.clientY,day:selected,axis:null,maxY:0};
+   const t=ev.touches[0];daySwipe={id:t.identifier,x:t.clientX,y:t.clientY,day:selected,axis:null,maxY:0,top:shell.scrollTop};
   },{passive:true});
   shell.addEventListener('touchmove',ev=>{
    const s=daySwipe;if(!s)return;if(ev.touches.length!==1){daySwipe=null;return;}
    const t=ev.touches[0];if(t.identifier!==s.id)return;
    const dx=Math.abs(t.clientX-s.x),dy=Math.abs(t.clientY-s.y);s.maxY=Math.max(s.maxY,dy);
-   if(!s.axis&&Math.max(dx,dy)>=12)s.axis=dx>=dy*1.8?'horizontal':'vertical';
+   if(Math.max(dx,dy)>=8)gridTap=null;
+   // Vertical intent is permanent, even after an initially sideways movement.
+   if(s.axis==='vertical')return;
+   if(s.maxY>18||Math.abs(shell.scrollTop-s.top)>2){s.axis='vertical';return;}
+   if(!s.axis){if(dy>=8)s.axis='vertical';else if(dx>=24&&dx>=dy*3)s.axis='horizontal';}
   },{passive:true});
   shell.addEventListener('touchend',ev=>{
    const s=daySwipe;daySwipe=null;if(!s||s.axis!=='horizontal'||ev.touches.length||eventDrag||moveBusy)return;
    const t=[...ev.changedTouches].find(t=>t.identifier===s.id);if(!t)return;
-   const dx=t.clientX-s.x,dy=Math.max(s.maxY,Math.abs(t.clientY-s.y)),threshold=Math.max(64,Math.min(96,(shell.clientWidth-52)*.23));
+   const dx=t.clientX-s.x,dy=Math.max(s.maxY,Math.abs(t.clientY-s.y)),threshold=Math.max(96,Math.min(140,(shell.clientWidth-52)*.32));
    suppressDragClickUntil=performance.now()+500;
-   if(Math.abs(dx)<threshold||Math.abs(dx)<dy*1.8)return;
+   if(dy>18||Math.abs(shell.scrollTop-s.top)>2||Math.abs(dx)<threshold||Math.abs(dx)<dy*3)return;
    const day=addDays(s.day,dx<0?1:-1);if(monday(day)===monday(s.day))goToDay(day);
   },{passive:true});
   shell.addEventListener('touchcancel',()=>{daySwipe=null;},{passive:true});
@@ -253,29 +258,32 @@ function deadlinesHTML(){const entries=deadlineItems(),payments=entries.filter(e
 function range(){if(!$('#screensaver').hidden)return [today(),addDays(today(),8)];if(view==='agenda')return [selected,addDays(selected,30)];if(view==='deadlines')return [today(),addDays(today(),deadlinesDays)];const d=parseDay(selected);if(view==='month')d.setDate(1);const start=monday(dateKey(d));return[start,addDays(start,view==='month'?42:7)];}
 async function refreshManually(){
  if(manualRefresh)return;
- const isFamily=['board','shopping'].includes(view);
- if(isFamily&&!family.familyReady()){familyLoginDialog();return;}
- if(!isFamily&&!shared()){googleDialog();return;}
  if(eventDrag||moveBusy){toast('Termina prima lo spostamento.');return;}
- manualRefresh=true;refreshResult=null;render();
- const started=Date.now();
- try{
-  if(isFamily){await family.refreshFamily();const info=family.familyState();if(info.phase!=='ready'||info.pending||info.conflicts.length)throw Error(info.error||(!navigator.onLine?'Sei offline. Le modifiche restano sul dispositivo.':info.conflicts.length?'Risolvi le modifiche in conflitto.':'Ci sono modifiche ancora in attesa.'));}
-  else{await refreshGoogle();if(syncError)throw Error(syncError);if(!shared())throw Error('Ricollega Google per aggiornare il calendario.');}
-  refreshResult={text:'Aggiornato alle '+new Date().toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit',second:'2-digit'}),error:false};
- }catch(e){refreshResult={text:'Aggiornamento non completato: '+e.message,error:true};}
- finally{await new Promise(r=>setTimeout(r,Math.max(0,500-(Date.now()-started))));manualRefresh=false;render();}
+ const isFamily=['board','shopping'].includes(view),started=Date.now();
+ clearTimeout(refreshFeedbackTimer);manualRefresh=true;refreshResult=null;lastRead='';render();
+ const syncData=async()=>{
+  if(isFamily){if(!family.familyReady())throw Error('Accedi allo spazio Famiglia per aggiornare i dati.');await family.refreshFamily();const info=family.familyState();if(info.phase!=='ready'||info.pending||info.conflicts.length)throw Error(info.error||(!navigator.onLine?'Sei offline. Le modifiche restano sul dispositivo.':info.conflicts.length?'Risolvi le modifiche in conflitto.':'Ci sono modifiche ancora in attesa.'));}
+  else{if(!shared())throw Error('Ricollega Google per aggiornare gli impegni.');await refreshGoogle();if(syncError)throw Error(syncError);if(!shared())throw Error('Ricollega Google per aggiornare il calendario.');}
+ };
+ const [data,version]=await Promise.allSettled([syncData(),publishedAppVersion()]);
+ const time=new Date().toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+ const versionText=version.status==='fulfilled'?(version.value>APP_VERSION?'Nuova versione v'+version.value+' disponibile.':'App v'+APP_VERSION+' aggiornata.'):'Verifica versione non riuscita.';
+ if(version.status==='fulfilled'&&version.value>APP_VERSION)showAppUpdate(version.value);
+ refreshResult={text:(data.status==='fulfilled'?'Aggiornato alle '+time:'Aggiornamento non completato: '+data.reason.message)+' · '+versionText,error:data.status==='rejected'||version.status==='rejected'};
+ if(data.status==='fulfilled')lastRead='Aggiornato alle '+time;
+ await new Promise(r=>setTimeout(r,Math.max(0,500-(Date.now()-started))));manualRefresh=false;render();
+ refreshFeedbackTimer=setTimeout(()=>{refreshResult=null;lastRead='';$('.refresh-feedback')?.remove();updateStatus();},5000);
 }
 async function refreshGoogle(){
  if(!shared()||eventDrag||moveBusy)return;
  const id=++requestNumber,[from,to]=range(),calendarId=state.calendarId;
  let changed=false;
  syncing=true;syncError='';updateStatus();
- try{const items=await googleCalendar.events(calendarId,from,to);if(id!==requestNumber||calendarId!==state.calendarId)return;changed=JSON.stringify(items)!==JSON.stringify(remote);remote=items;autoSyncFailures=0;nextAutoSync=Date.now()+SYNC_INTERVAL;lastRead='Aggiornato alle '+new Date().toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit',second:'2-digit'});}
+ try{const items=await googleCalendar.events(calendarId,from,to);if(id!==requestNumber||calendarId!==state.calendarId)return;changed=JSON.stringify(items)!==JSON.stringify(remote);remote=items;autoSyncFailures=0;nextAutoSync=Date.now()+SYNC_INTERVAL;}
  catch(e){if(id===requestNumber){const firstFailure=!autoSyncFailures;autoSyncFailures++;nextAutoSync=Date.now()+Math.min(300000,SYNC_INTERVAL*2**Math.min(autoSyncFailures,6))+Math.random()*1000;syncError=e.message;if(firstFailure)toast(e.message);}}
  finally{if(id===requestNumber){syncing=false;if(changed||!shared())render();else updateStatus();if(!$('#screensaver').hidden)showScreen();}}
 }
-function updateStatus(){if($('#sync-status'))$('#sync-status').textContent=syncing?'Aggiornamento…':syncError||lastRead||'Calendario locale';}
+function updateStatus(){if($('#sync-status'))$('#sync-status').textContent=syncing?'Aggiornamento…':syncError||lastRead||(shared()?'La tua settimana, a colpo d’occhio':'Calendario locale');}
 function updateNow(){const now=new Date(),y=(now.getHours()*60+now.getMinutes())/60*64;document.querySelectorAll('.now-line').forEach(l=>l.style.top=y+'px');const label=$('.now-label');if(label){label.style.top=y+'px';label.textContent=clock(now.getHours()*60+now.getMinutes());label.hidden=!Array.from(document.querySelectorAll('[data-track]')).some(t=>t.dataset.track===today());}}
 function renderResults(){const container=$('#search-results');if(!container)return;const shell=$('#calendar-content');if(!query&&shell?.hidden){render();$('#search')?.focus({preventScroll:true});return;}container.hidden=!query;$('#calendar-content').hidden=!!query;if(!query)return;const [from,to]=range(),results=[];for(let d=from;d<to;d=addDays(d,1))for(const e of itemsFor(d))results.push(e);container.innerHTML=results.length?results.map(e=>`<button class="search-result" data-entry="${esc(e.id)}" data-day="${e.occurrence}"><span class="event-badge" style="${paint(e)}">${icon(eventIcon(e.title,e.category))}</span><span>${esc(e.title)}<small>${fmt(e.occurrence,{weekday:'short',day:'numeric',month:'long'})} · ${e.allDay?'Tutto il giorno':clock(e.start)} · ${esc(ownerName(e))}</small></span></button>`).join(''):'<div class="empty">Nessun impegno trovato nel periodo visualizzato.</div>';container.querySelectorAll('[data-entry]').forEach(b=>b.onclick=()=>openEntry(b.dataset.entry,b.dataset.day));}
 function openModal(title,body,kind='calendar'){
@@ -435,11 +443,12 @@ async function saveMove(e,fromDay,toDay,start,resizedEnd=null){
    const result=await googleCalendar.api(path,{method:'PATCH',body,etag:e.raw.etag});
    moveUndo={kind:'google',path,calendarId,etag:result.etag,before:{...(!resizing?{start:e.raw.start}:{}),end:e.raw.end},title:e.title,day:toDay,fromDay,start,end,action};
   }else{
-   const current=state.entries.find(x=>x.id===e.id);if(JSON.stringify(current)!==JSON.stringify(e))throw Error('L’impegno è cambiato. Aggiorna il calendario e riprova.');
+   const current=state.entries.find(x=>x.id===e.id);if(!current||JSON.stringify(presentationEntry(current))!==JSON.stringify(e))throw Error('L’impegno è cambiato. Aggiorna il calendario e riprova.');
    const single=e.repeat!=='NONE';
-   const after=single?[{...e,skipped:[...(e.skipped??[]),fromDay]},{...moved,id:crypto.randomUUID(),repeat:'NONE',skipped:[],paidDates:[],paid:paid(e,fromDay)}]:[moved];
+   const localMoved={...current,day:toDay,time:clock(start),endMinute:end};
+   const after=single?[{...current,skipped:[...(current.skipped??[]),fromDay]},{...localMoved,id:crypto.randomUUID(),repeat:'NONE',skipped:[],paidDates:[],paid:paid(current,fromDay)}]:[localMoved];
    commit({...state,entries:[...state.entries.filter(x=>x.id!==e.id),...after]});
-   moveUndo={kind:'local',before:[e],after,title:e.title,day:toDay,fromDay,start,end,action};
+   moveUndo={kind:'local',before:[current],after,title:e.title,day:toDay,fromDay,start,end,action};
   }
   selected=toDay;
  }catch(error){toast(error.message);}
@@ -549,15 +558,22 @@ window.addEventListener('online',()=>{nextAutoSync=0;if(!document.hidden&&!synci
 void family.startFamily(info=>{if(!googleCalendar.connected()&&[1,2].includes(info.owner)&&state.currentOwner!==info.owner){try{commit({...state,currentOwner:info.owner});}catch{}}if(['board','shopping'].includes(view))render();});
 render();resetIdle();if(draftList().length)recoverDrafts();if(state.calendarId)void googleCalendar.prepareGoogle().catch(()=>{});
 let swRegistration;
-async function offerAppUpdate(worker){
- if(!worker||document.querySelector('#app-update-banner'))return;
- let version;try{const response=await fetch('./index.html?check='+Date.now(),{cache:'no-store'});if(!response.ok)return;version=Number((await response.text()).match(/app\.js\?v=(\d+)/)?.[1]);if(!version||version<=APP_VERSION||document.querySelector('#app-update-banner'))return;}catch{return;}
- const banner=document.createElement('aside');banner.id='app-update-banner';banner.className='app-update-banner';banner.setAttribute('aria-label','Aggiornamento app');banner.innerHTML='<span>Nuova versione disponibile</span><button>Apri la nuova versione</button>';document.body.append(banner);
- banner.querySelector('button').onclick=()=>{if(modal.open||shoppingDraft.trim()){toast('Salva o chiudi ciò che stai scrivendo, poi riapri la nuova versione.');return;}(swRegistration?.waiting??worker).postMessage({type:'ACTIVATE_UPDATE'});location.replace('./?v='+version);};
+async function publishedAppVersion(){
+ if(!navigator.onLine)throw Error('Sei offline.');
+ if(swRegistration)void swRegistration.update().catch(()=>{});
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),8000);
+ try{const response=await fetch('./index.html?check='+Date.now(),{cache:'no-store',signal:controller.signal});if(!response.ok)throw Error('Verifica non disponibile. Riprova.');const version=Number((await response.text()).match(/app\.js\?v=(\d+)/)?.[1]);if(!version)throw Error('Versione non riconosciuta. Riprova.');return version;}finally{clearTimeout(timer);}
 }
+function showAppUpdate(version,worker=swRegistration?.waiting){
+ if(version<=APP_VERSION||document.querySelector('#app-update-banner'))return;
+ const banner=document.createElement('aside');banner.id='app-update-banner';banner.className='app-update-banner';banner.setAttribute('aria-label','Aggiornamento app');banner.innerHTML='<span>Nuova versione v'+version+' disponibile</span><button>Apri la nuova versione</button>';document.body.append(banner);
+ banner.querySelector('button').onclick=()=>{if(modal.open||shoppingDraft.trim()){toast('Salva o chiudi ciò che stai scrivendo, poi riapri la nuova versione.');return;}(swRegistration?.waiting??worker)?.postMessage({type:'ACTIVATE_UPDATE'});location.replace('./?v='+version);};
+}
+async function offerAppUpdate(worker){if(!worker)return;try{showAppUpdate(await publishedAppVersion(),worker);}catch{}}
+
 async function checkAppUpdate(){
  const b=$('#check-app-update');b.disabled=true;b.textContent='Verifica in corso…';
- try{if(!navigator.onLine)throw Error('Collegati a Internet per verificare.');await swRegistration?.update();const response=await fetch('./index.html?check='+Date.now(),{cache:'no-store'});if(!response.ok)throw Error('Verifica non disponibile. Riprova.');const html=await response.text(),version=Number(html.match(/app\.js\?v=(\d+)/)?.[1]);if(!version)throw Error('Versione non riconosciuta. Riprova.');if(version>APP_VERSION){b.textContent='Apri versione '+version;b.disabled=false;b.onclick=()=>{if(shoppingDraft.trim()){toast('Completa prima il prodotto che stai scrivendo.');return;}location.replace('./?v='+version);};}else{b.textContent='App aggiornata · v'+APP_VERSION;b.disabled=false;}}
+ try{if(!navigator.onLine)throw Error('Collegati a Internet per verificare.');const version=await publishedAppVersion();if(version>APP_VERSION){b.textContent='Apri versione '+version;b.disabled=false;b.onclick=()=>{if(shoppingDraft.trim()){toast('Completa prima il prodotto che stai scrivendo.');return;}location.replace('./?v='+version);};}else{b.textContent='App aggiornata · v'+APP_VERSION;b.disabled=false;}}
  catch(e){b.disabled=false;b.textContent='Riprova verifica aggiornamenti';toast(e.message);}
 }
 if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(reg=>{swRegistration=reg;if(reg.waiting)offerAppUpdate(reg.waiting);reg.addEventListener('updatefound',()=>{const worker=reg.installing;worker?.addEventListener('statechange',()=>{if(worker.state==='installed'&&navigator.serviceWorker.controller)offerAppUpdate(worker);});});void reg.update().catch(()=>{});}).catch(()=>{});

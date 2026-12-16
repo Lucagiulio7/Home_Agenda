@@ -1,5 +1,5 @@
-import {findActivity} from './activities.js?v=24';
-export {activityCatalog} from './activities.js?v=24';
+import {findActivity} from './activities.js?v=25';
+export {activityCatalog} from './activities.js?v=25';
 export const categories={
  DINNER:{label:'Cena',full:'Cena',icon:'food',color:'#ffb79b',bg:'#63392f'},
  HEALTH:{label:'Salute',full:'Salute',icon:'health',color:'#c8adff',bg:'#463264'},

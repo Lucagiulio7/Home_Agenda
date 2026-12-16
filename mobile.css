@@ -65,12 +65,12 @@ html{touch-action:pan-x pan-y}
  .mobile-week button.is-today strong{color:var(--accent)}
  .mobile-week button[aria-pressed="true"]{background:var(--primary);color:white;box-shadow:0 3px 12px #08060e35}
  .mobile-week button[aria-pressed="true"] strong{color:white}
- .week-shell{scroll-padding-left:52px;scroll-snap-type:x mandatory;border-radius:15px;scrollbar-gutter:auto;touch-action:pan-y}
+ .week-shell{scroll-padding-left:52px;scroll-snap-type:none;overflow-x:hidden;overflow-y:auto;overscroll-behavior-x:none;border-radius:15px;scrollbar-gutter:auto;touch-action:pan-y}
  .google-state{position:relative}
  .google-state.connected:after{content:'';position:absolute;right:4px;top:4px;width:6px;height:6px;border-radius:50%;background:#9be1bd}
  dialog{border-radius:23px 23px 10px 10px}
  .week-shell .week-header,.week-shell .week-body{grid-template-columns:52px repeat(7,var(--day-width,260px));min-width:0;width:calc(52px + 7 * var(--day-width,260px))}
- .week-shell .day-track{scroll-snap-align:start}
+ .week-shell .day-track{scroll-snap-align:none}
  .day-head{padding:10px 12px 8px;min-height:88px}
  .day-caption{gap:6px;flex-wrap:nowrap}
  .day-caption .weekday{font-size:.75rem;letter-spacing:.04em}
