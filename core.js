@@ -1,3 +1,5 @@
+import {findActivity} from './activities.js?v=24';
+export {activityCatalog} from './activities.js?v=24';
 export const categories={
  DINNER:{label:'Cena',full:'Cena',icon:'food',color:'#ffb79b',bg:'#63392f'},
  HEALTH:{label:'Salute',full:'Salute',icon:'health',color:'#c8adff',bg:'#463264'},
@@ -5,12 +7,12 @@ export const categories={
  HOME:{label:'Faccende di casa',full:'Faccende di casa',icon:'home',color:'#90e0b0',bg:'#25543b'},
  WORK:{label:'Lavoro',full:'Lavoro',icon:'work',color:'#b4bfff',bg:'#303c69'},
  AUTO:{label:'Auto e manutenzione',full:'Auto e manutenzione',icon:'car',color:'#ffb25f',bg:'#593a1e'},
+ LEISURE:{label:'Tempo libero',full:'Tempo libero',icon:'star',color:'#f2a6ca',bg:'#4c2942'},
  TUTORING:{label:'Ripetizioni',full:'Ripetizioni',icon:'tutoring',color:'#f5a9da',bg:'#49263f'},
  PAYMENT:{label:'Pagamenti',full:'Pagamenti',icon:'card',color:'#f1d58a',bg:'#40371f'},
  DEADLINE:{label:'Scadenze',full:'Scadenze',icon:'flag',color:'#9bdce3',bg:'#203c41'},
  OTHER:{label:'Altro',full:'Altro',icon:'other',color:'#d2cadf',bg:'#34303f'},
  OUT:{label:'Fuori casa',full:'Impegni esterni · precedente',icon:'out',color:'#adc6ff',bg:'#233450',legacy:true},
- LEISURE:{label:'Tempo libero',full:'Tempo libero · precedente',icon:'star',color:'#ffbca4',bg:'#472e2c',legacy:true}
 };
 export const repeatRules={NONE:'',WEEKLY:'FREQ=WEEKLY',MONTHLY:'FREQ=MONTHLY',YEARLY:'FREQ=YEARLY',BIENNIAL:'FREQ=YEARLY;INTERVAL=2'};
 export const repeats={NONE:'Mai',WEEKLY:'Ogni settimana',MONTHLY:'Ogni mese',YEARLY:'Ogni anno',BIENNIAL:'Ogni due anni'};
@@ -26,9 +28,9 @@ const categoryRules=[
 ];
 export function resolveCategory(title,saved='OTHER',source){
  const known=Object.hasOwn(categories,saved);
- if(known&&source!=='auto'&&!categories[saved].legacy&&(saved!=='OTHER'||source==='manual'))return saved;
+ if(known&&!(saved==='LEISURE'&&!source)&&source!=='auto'&&!categories[saved].legacy&&(saved!=='OTHER'||source==='manual'))return saved;
  const text=normalize(title).replace(/[^\p{L}\p{N}]+/gu,' ');
- return categoryRules.find(([,rule])=>rule.test(text))?.[0]??(known&&categories[saved].legacy?saved:'OTHER');
+ return categoryRules.find(([,rule])=>rule.test(text))?.[0]??findActivity(title)?.category??(/\btempo libero\b/.test(text)?'LEISURE':null)??(known&&categories[saved].legacy?saved:'OTHER');
 }
 const rules=[
  ['tutoring','ripetizioni|ripetizione|tutor|tutoraggio|aiuto compiti|lezione privata|lezioni private'],
@@ -48,7 +50,7 @@ const rules=[
  ['bill','bolletta|bollette|fattura|fatture|affitto|mutuo|tari|imu|f24|utenze'],
  ['card','pagamento|pagamenti|pagare|assicurazione|rata|abbonamento|rinnovo']
 ].map(([icon,words])=>({icon,regex:new RegExp(`\\b(?:${words})\\b`)}));
-export function eventIcon(title,category='OTHER'){return rules.find(r=>r.regex.test(normalize(title).replace(/[^\p{L}\p{N}]+/gu,' ')))?.icon??categories[category]?.icon??'other';}
+export function eventIcon(title,category='OTHER'){return findActivity(title)?.icon??rules.find(r=>r.regex.test(normalize(title).replace(/[^\p{L}\p{N}]+/gu,' ')))?.icon??categories[category]?.icon??'other';}
 export function dateKey(d=new Date()){return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;}
 export const parseDay=s=>new Date(`${s}T12:00:00`);
 export function addDays(s,n){const d=parseDay(s);d.setDate(d.getDate()+n);return dateKey(d);}
@@ -73,7 +75,7 @@ export function layout(events){
 }
 export function fromGoogle(g){
  const shared=g.extendedProperties?.shared??{};const start=g.start.dateTime?new Date(g.start.dateTime):null;const end=g.end.dateTime?new Date(g.end.dateTime):null;
- const categorySource=shared.agendaCategorySource??(shared.agendaCategory&&shared.agendaCategory!=='OTHER'&&Object.hasOwn(categories,shared.agendaCategory)&&!categories[shared.agendaCategory].legacy?'manual':'auto');
+ const categorySource=shared.agendaCategorySource??(shared.agendaCategory&&shared.agendaCategory!=='OTHER'&&Object.hasOwn(categories,shared.agendaCategory)&&!categories[shared.agendaCategory].legacy&&shared.agendaCategory!=='LEISURE'?'manual':'auto');
  const day=g.start.date??dateKey(start);let endDay=g.end.date??dateKey(end);
  let endMinute=end?end.getHours()*60+end.getMinutes():1440;
  if(end&&endMinute>0)endDay=addDays(endDay,1);
@@ -85,4 +87,22 @@ export function toGoogle(e,previous=null){
  const end=e.allDay?{date:addDays(e.day,1)}:{dateTime:new Date(`${e.day}T${clock(e.endMinute)}:00`).toISOString(),timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone};
  const body={summary:e.title,description:e.details,location:e.location,start,end,extendedProperties:{shared:{...(previous?.extendedProperties?.shared??{}),agendaCategory:e.category,agendaCategorySource:e.categorySource==='auto'?'auto':'manual',agendaOwner:String(e.owner),agendaAmount:e.amountCents===null?'':String(e.amountCents),agendaPaid:String(!!e.paid)}}};
  if(!previous&&repeatRules[e.repeat])body.recurrence=[`RRULE:${repeatRules[e.repeat]}`];return body;
+}
+
+export function categoryAppearance(category,colors={}){
+ const base=categories[category]??categories.OTHER,custom=Object.hasOwn(colors,category)&&/^#[0-9a-f]{6}$/i.test(colors[category])?colors[category].toLowerCase():null;
+ if(!custom)return {...base};
+ const rgb=[1,3,5].map(i=>parseInt(custom.slice(i,i+2),16)),dark=[23,20,31];
+ const hex=values=>'#'+values.map(v=>Math.round(v).toString(16).padStart(2,'0')).join('');
+ const bg=hex(rgb.map((v,i)=>v*.25+dark[i]*.75));
+ // Keep accents legible against a dark card, including a dark chosen swatch.
+ const luminance=(rgb[0]*.2126+rgb[1]*.7152+rgb[2]*.0722)/255;
+ const color=luminance<.52?hex(rgb.map(v=>v*.45+255*.55)):custom;
+ return {...base,color,bg,selectedColor:custom};
+}
+export function eventAppearance(event,preferences={}){
+ const category=resolveCategory(event.title,event.category,event.categorySource),base=categoryAppearance(category,preferences.colors),activity=findActivity(event.title);
+ if(Object.hasOwn(preferences.colors??{},category)||event.categorySource==='manual'||preferences.activityColors===false||activity?.category!==category)return {...base,activity:null};
+ if(activity.color===categories[category].color)return {...base,activity};
+ return {...categoryAppearance(category,{[category]:activity.color}),activity};
 }
