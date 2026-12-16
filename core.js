@@ -1,5 +1,5 @@
-import {findActivity} from './activities.js?v=25';
-export {activityCatalog} from './activities.js?v=25';
+import {findActivity} from './activities.js?v=26';
+export {activityCatalog} from './activities.js?v=26';
 export const categories={
  DINNER:{label:'Cena',full:'Cena',icon:'food',color:'#ffb79b',bg:'#63392f'},
  HEALTH:{label:'Salute',full:'Salute',icon:'health',color:'#c8adff',bg:'#463264'},
@@ -80,12 +80,13 @@ export function fromGoogle(g){
  let endMinute=end?end.getHours()*60+end.getMinutes():1440;
  if(end&&endMinute>0)endDay=addDays(endDay,1);
  if(endDay<=day)endDay=addDays(day,1);
- return {id:g.id,title:g.summary||'Senza titolo',details:g.description||'',location:g.location||'',day,endDay,time:start?clock(start.getHours()*60+start.getMinutes()):'00:00',endMinute:endMinute||1440,allDay:!!g.start.date,category:resolveCategory(g.summary,shared.agendaCategory,categorySource),categorySource,owner:['0','1','2'].includes(shared.agendaOwner)?Number(shared.agendaOwner):0,amountCents:shared.agendaAmount&&/^\d+$/.test(shared.agendaAmount)?Number(shared.agendaAmount):null,paid:shared.agendaPaid==='true',repeat:'NONE',remote:true,recurring:!!g.recurringEventId,raw:g};
+ return {id:g.id,title:g.summary||'Senza titolo',details:g.description||'',location:g.location||'',day,endDay,time:start?clock(start.getHours()*60+start.getMinutes()):'00:00',endMinute:endMinute||1440,allDay:!!g.start.date,category:resolveCategory(g.summary,shared.agendaCategory,categorySource),categorySource,owner:['0','1','2'].includes(shared.agendaOwner)?Number(shared.agendaOwner):0,amountCents:shared.agendaAmount&&/^\d+$/.test(shared.agendaAmount)?Number(shared.agendaAmount):null,paid:shared.agendaPaid==='true',repeat:'NONE',reminder:reminderFromGoogle(g.reminders),remote:true,recurring:!!g.recurringEventId,raw:g};
 }
 export function toGoogle(e,previous=null){
  const start=e.allDay?{date:e.day}:{dateTime:new Date(`${e.day}T${e.time}:00`).toISOString(),timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone};
  const end=e.allDay?{date:addDays(e.day,1)}:{dateTime:new Date(`${e.day}T${clock(e.endMinute)}:00`).toISOString(),timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone};
  const body={summary:e.title,description:e.details,location:e.location,start,end,extendedProperties:{shared:{...(previous?.extendedProperties?.shared??{}),agendaCategory:e.category,agendaCategorySource:e.categorySource==='auto'?'auto':'manual',agendaOwner:String(e.owner),agendaAmount:e.amountCents===null?'':String(e.amountCents),agendaPaid:String(!!e.paid)}}};
+ if(Object.hasOwn(e,'reminder')){const reminders=reminderToGoogle(e.reminder);if(reminders)body.reminders=reminders;}
  if(!previous&&repeatRules[e.repeat])body.recurrence=[`RRULE:${repeatRules[e.repeat]}`];return body;
 }
 
@@ -106,3 +107,7 @@ export function eventAppearance(event,preferences={}){
  if(activity.color===categories[category].color)return {...base,activity};
  return {...categoryAppearance(category,{[category]:activity.color}),activity};
 }
+
+export const validReminder=value=>value==='default'||value==='none'||value==='keep'||Number.isInteger(value)&&value>=0&&value<=40320;
+export function reminderFromGoogle(reminders){if(!reminders)return 'keep';if(reminders.useDefault)return 'default';const list=reminders.overrides??[];if(!list.length)return 'none';if(list.length===1&&list[0].method==='popup'&&validReminder(list[0].minutes))return list[0].minutes;return 'keep';}
+export function reminderToGoogle(value){if(!validReminder(value))throw Error('Promemoria non valido.');if(value==='keep')return null;if(value==='default')return {useDefault:true};return {useDefault:false,overrides:value==='none'?[]:[{method:'popup',minutes:value}]};}

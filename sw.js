@@ -1,6 +1,6 @@
 const PREFIX='agenda-casa-'+encodeURIComponent(self.registration.scope)+'-';
-const CACHE=PREFIX+'v25';
-const ASSETS=['./','./index.html','./style.css','./mobile.css','./app.js','./style.css?v=25','./mobile.css?v=25','./app.js?v=25','./family.js','./family.js?v=25','./core.js','./core.js?v=25','./icons.js','./icons.js?v=25','./activities.js','./activities.js?v=25','./google.js','./google.js?v=25','./app-icon.svg','./icon-192.png','./icon-512.png','./manifest.webmanifest'];
+const CACHE=PREFIX+'v26';
+const ASSETS=['./','./index.html','./style.css','./mobile.css','./app.js','./style.css?v=26','./mobile.css?v=26','./app.js?v=26','./family.js','./family.js?v=26','./core.js','./core.js?v=26','./icons.js','./icons.js?v=26','./templates.js','./templates.js?v=26','./activities.js','./activities.js?v=26','./google.js','./google.js?v=26','./app-icon.svg','./app-icon.svg?v=26','./icon-192.png','./icon-192.png?v=26','./icon-512.png','./icon-512.png?v=26','./manifest.webmanifest','./manifest.webmanifest?v=26'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS))));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith(PREFIX)&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
 self.addEventListener('message',e=>{if(e.data?.type==='ACTIVATE_UPDATE')self.skipWaiting();});
