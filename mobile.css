@@ -1973,6 +1973,12 @@ dialog:has(#date-picker) {
   overflow-wrap: anywhere;
 }
 
+[data-calendar-status][data-status='offline'],
+[data-calendar-status][data-status='expired'],
+[data-calendar-status][data-status='authorization'],
+[data-calendar-status][data-status='error'] {
+  color: #f3ce88;
+}
 .refresh-feedback {
   display: flex;
   align-items: center;

@@ -645,8 +645,9 @@ var TEMPLATE_KEY = "agenda.casa.templates.v1";
 var VIEW_KEY = "agenda.casa.view.v1";
 var CALENDAR_VIEWS = ["week", "month", "agenda"];
 var GOOGLE_CLIENT_ID = "832418082364-7ssjmmsmv00hr4gjrpu7uqsp9brtojnf.apps.googleusercontent.com";
-var APP_VERSION = 28;
-var SYNC_INTERVAL = 5e3;
+var APP_VERSION = 30;
+var SYNC_INTERVALS = Object.freeze({ active: 15e3, idle: 45e3, screensaver: 9e4 });
+var SYNC_ACTIVE_WINDOW = 6e4;
 
 // src/ui/icons.js
 var paths = {
@@ -784,13 +785,148 @@ function finishDraft() {
   }
 }
 
+// src/domain/sync-policy.js
+function syncInterval({
+  hidden = false,
+  screensaver = false,
+  lastInteraction = 0,
+  now = Date.now()
+} = {}) {
+  if (hidden) return Infinity;
+  if (screensaver) return SYNC_INTERVALS.screensaver;
+  return now - lastInteraction < SYNC_ACTIVE_WINDOW ? SYNC_INTERVALS.active : SYNC_INTERVALS.idle;
+}
+function retryDelay(failures, retryAfter = 0, random = Math.random) {
+  const exponential = Math.min(
+    3e5,
+    SYNC_INTERVALS.active * 2 ** Math.min(Math.max(0, failures), 6)
+  );
+  return Math.max(exponential, retryAfter) + Math.floor(random() * Math.min(3e3, exponential * 0.1));
+}
+function retryAfterMilliseconds(value, now = Date.now()) {
+  if (!value) return 0;
+  const seconds = Number(value);
+  if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1e3;
+  const date = Date.parse(value);
+  return Number.isFinite(date) ? Math.max(0, date - now) : 0;
+}
+
+// src/services/family.js
+var family_exports = {};
+__reExport(family_exports, client_star);
+import * as client_star from "./family.js?v=30";
+
+// src/services/google-server.js
+var activeUser = null;
+var ticket = null;
+var connected = () => !!activeUser && activeUser === family_exports.familyState().user?.id && family_exports.familyReady();
+var bound = () => !!activeUser;
+var ready = () => family_exports.familyReady();
+var prepared = () => ticket?.user === family_exports.familyState().user?.id && ticket.expires > Date.now();
+var disconnect = () => {
+  activeUser = null;
+  ticket = null;
+};
+async function call(body) {
+  try {
+    return await family_exports.invokeCalendar(body);
+  } catch (error) {
+    if (["google_reconnect", "family_session"].includes(error.code) || error.status === 401)
+      disconnect();
+    error.retryAfter = retryAfterMilliseconds(error.retryAfterHeader);
+    error.retryable = error.status === 429 || error.status >= 500;
+    throw error;
+  }
+}
+async function prepare() {
+  const user = family_exports.familyState().user?.id;
+  const result = await call({ action: "connect/start" });
+  if (user !== family_exports.familyState().user?.id) throw Error("Account cambiato. Riprova.");
+  ticket = { ...result, user, expires: Date.now() + 24e4 };
+}
+function authorize(clientId, selectAccount) {
+  if (!prepared()) return Promise.reject(Error("Prepara di nuovo il collegamento Google."));
+  const pending = ticket;
+  ticket = null;
+  if (clientId !== pending.clientId)
+    return Promise.reject(
+      Error("Il rinnovo automatico usa il client Google configurato sul server.")
+    );
+  return new Promise((resolve, reject) => {
+    const client = google.accounts.oauth2.initCodeClient({
+      client_id: pending.clientId,
+      scope: pending.scope,
+      ux_mode: "popup",
+      state: pending.state,
+      select_account: selectAccount,
+      login_hint: family_exports.familyState().user?.email,
+      include_granted_scopes: false,
+      error_callback: () => reject(Error("Accesso annullato o finestra bloccata. Riprova.")),
+      callback: async (response) => {
+        try {
+          if (response.error || !response.code) throw Error("Accesso Google non completato.");
+          if (pending.user !== family_exports.familyState().user?.id)
+            throw Error("Account cambiato. Riprova.");
+          await call({ action: "connect/exchange", code: response.code, state: pending.state });
+          if (pending.user !== family_exports.familyState().user?.id)
+            throw Error("Account cambiato. Riprova.");
+          activeUser = pending.user;
+          resolve();
+        } catch (error) {
+          reject(error);
+        }
+      }
+    });
+    client.requestCode();
+  });
+}
+async function restore() {
+  if (!ready()) return false;
+  const user = family_exports.familyState().user?.id;
+  const result = await call({ action: "connection/status" });
+  if (user !== family_exports.familyState().user?.id) return false;
+  activeUser = result.status === "active" ? user : null;
+  return connected();
+}
+async function request(path, options = {}) {
+  if (!connected()) throw Error("Ricollega Google per aggiornare il calendario.");
+  const user = activeUser;
+  const result = await call({ action: "calendar/request", path, ...options });
+  if (user !== family_exports.familyState().user?.id)
+    throw Error("Account cambiato. Aggiorna il calendario.");
+  return result.data;
+}
+async function revoke() {
+  await call({ action: "connection/revoke", confirm: true });
+  disconnect();
+}
+
 // src/services/google.js
 var token = "";
 var expires = 0;
 var loading;
 var reason = "none";
-var connected = () => !!token && Date.now() < expires;
-var sessionStatus = () => connected() ? "active" : token ? "expired" : reason;
+var writeRevision = 0;
+var revision = () => writeRevision;
+var connected2 = () => connected() || !!token && Date.now() < expires;
+var persistent = () => bound();
+var persistentAvailable = () => ready();
+var authorizationPrepared = () => !ready() || prepared();
+async function restore2() {
+  const restored = await restore();
+  if (restored) {
+    token = "";
+    expires = 0;
+    reason = "active";
+  }
+  return restored;
+}
+var revoke2 = () => revoke();
+async function prepareAuthorization() {
+  await prepareGoogle();
+  if (ready()) await prepare();
+}
+var sessionStatus = () => connected2() ? "active" : token ? "expired" : reason;
 function prepareGoogle() {
   if (globalThis.google?.accounts?.oauth2) return Promise.resolve();
   if (loading) return loading;
@@ -809,7 +945,12 @@ function prepareGoogle() {
   return loading;
 }
 var scopes = "https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.calendarlist.readonly";
-function authorize(clientId, { selectAccount = true } = {}) {
+function authorize2(clientId, { selectAccount = true } = {}) {
+  if (ready()) {
+    token = "";
+    expires = 0;
+    return authorize(clientId, selectAccount);
+  }
   return new Promise((resolve, reject) => {
     if (!globalThis.google?.accounts?.oauth2) {
       reject(Error("Accesso Google in preparazione. Riprova tra un momento."));
@@ -841,14 +982,25 @@ function authorize(clientId, { selectAccount = true } = {}) {
     });
   });
 }
-function disconnect(why = "signedout") {
+function disconnect2(why = "signedout") {
+  disconnect();
   token = "";
   expires = 0;
   reason = why;
 }
 async function api(path, { method = "GET", body, etag } = {}) {
-  if (!connected()) {
-    disconnect("expired");
+  if (bound()) {
+    try {
+      const result = await request(path, { method, body, etag });
+      if (["POST", "PATCH", "DELETE"].includes(method)) writeRevision++;
+      return result;
+    } catch (error) {
+      if (!connected()) reason = "expired";
+      throw error;
+    }
+  }
+  if (!connected2()) {
+    disconnect2("expired");
     throw Error("Accedi di nuovo a Google per aggiornare il calendario.");
   }
   const headers = {
@@ -856,27 +1008,51 @@ async function api(path, { method = "GET", body, etag } = {}) {
   };
   if (body) headers["Content-Type"] = "application/json";
   if (etag) headers["If-Match"] = etag;
-  const r = await fetch("https://www.googleapis.com/calendar/v3/" + path, {
-    method,
-    headers,
-    body: body ? JSON.stringify(body) : void 0,
-    cache: "no-store"
-  });
-  if (r.status === 401) {
-    disconnect("expired");
-    throw Error("La sessione Google \xE8 scaduta. Ricollega il calendario.");
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 15e3);
+  try {
+    let r;
+    try {
+      r = await fetch("https://www.googleapis.com/calendar/v3/" + path, {
+        method,
+        headers,
+        body: body ? JSON.stringify(body) : void 0,
+        cache: "no-store",
+        signal: controller.signal
+      });
+    } catch (cause) {
+      const error = Error(
+        cause.name === "AbortError" ? "Google impiega troppo tempo. Riprova." : "Google non \xE8 raggiungibile. Controlla la connessione."
+      );
+      error.retryable = true;
+      throw error;
+    }
+    if (r.status === 401) {
+      disconnect2("expired");
+      throw Error("La sessione Google \xE8 scaduta. Ricollega il calendario.");
+    }
+    if (r.status === 412)
+      throw Error(
+        "Questo evento \xE8 stato modificato da un altro dispositivo. Aggiorna il calendario prima di riprovare."
+      );
+    if (!r.ok) {
+      const data = await r.json().catch(() => ({}));
+      const rateLimited = r.status === 429 || r.status === 403 && (data.error?.errors ?? []).some(
+        (e) => ["rateLimitExceeded", "userRateLimitExceeded", "quotaExceeded"].includes(e.reason)
+      );
+      const error = Error(
+        rateLimited ? "Limite temporaneo Google. Il prossimo tentativo sar\xE0 automatico." : r.status === 403 ? "Google non ha consentito questa operazione. Controlla i permessi del calendario." : r.status === 404 ? "Evento o calendario non pi\xF9 disponibile. Aggiorna e riprova." : `Google non ha completato la richiesta (${r.status}). ${data.error?.status ?? ""}`
+      );
+      error.status = r.status;
+      error.retryable = rateLimited || r.status >= 500;
+      error.retryAfter = retryAfterMilliseconds(r.headers?.get("Retry-After"));
+      throw error;
+    }
+    if (["POST", "PATCH", "DELETE"].includes(method)) writeRevision++;
+    return r.status === 204 ? null : await r.json();
+  } finally {
+    clearTimeout(timeout);
   }
-  if (r.status === 412)
-    throw Error(
-      "Questo evento \xE8 stato modificato da un altro dispositivo. Aggiorna il calendario prima di riprovare."
-    );
-  if (!r.ok) {
-    const data = await r.json().catch(() => ({}));
-    throw Error(
-      r.status === 403 ? "Google non ha consentito questa operazione. Controlla i permessi del calendario." : r.status === 404 ? "Evento o calendario non pi\xF9 disponibile. Aggiorna e riprova." : `Google non ha completato la richiesta (${r.status}). ${data.error?.status ?? ""}`
-    );
-  }
-  return r.status === 204 ? null : r.json();
 }
 async function calendars() {
   let pageToken, items = [];
@@ -927,7 +1103,7 @@ function deleteEvent(calendarId, entry) {
 }
 
 // src/services/session-state.js
-var shared = () => connected() && model.calendarSessionReady && !!model.state.calendarId;
+var shared = () => connected2() && model.calendarSessionReady && !!model.state.calendarId;
 var needsReconnect = () => !!model.state.calendarId && !shared();
 var sessionKey = () => shared() ? "active" : model.state.calendarId ? sessionStatus() + "-paused" : "none";
 
@@ -1715,14 +1891,9 @@ function bindBoardUI() {
   );
 }
 
-// src/services/family.js
-var family_exports = {};
-__reExport(family_exports, client_star);
-import * as client_star from "./family.js?v=28";
-
 // src/features/family/banner.js
 function familyBanner(quiet = false) {
-  const info = family_exports.familyState(), ready = family_exports.familyReady(), labels = {
+  const info = family_exports.familyState(), ready2 = family_exports.familyReady(), labels = {
     loading: "Connessione allo spazio Famiglia\u2026",
     signedout: "Bacheca e spesa, insieme.",
     ready: "Tutto aggiornato",
@@ -1731,7 +1902,7 @@ function familyBanner(quiet = false) {
     reconnecting: "Ricollegamento in corso\u2026",
     error: "Sincronizzazione in pausa"
   };
-  return `${quiet && ready ? info.error || info.pending || info.phase !== "ready" ? `<p class="small muted" role="status">${esc(info.error || labels[info.phase] || "Modifiche in attesa")}${info.pending ? " \xB7 " + info.pending + " modifiche in attesa" : ""}</p>` : "" : `<div class="family-banner ${ready ? "connected" : ""}"><span class="family-symbol">${icon("home")}</span><div><strong>${labels[info.phase] ?? "Spazio Famiglia"}</strong><p>${ready ? `${esc(model.state.names[info.owner] ?? "Famiglia")} \xB7 ${info.pending ? info.pending + " modifiche in attesa" : "Spazio privato condiviso"}${info.error ? " \xB7 " + esc(info.error) : ""}` : esc(info.error || "Accedi con Google per condividere note e lista della spesa tra i vostri dispositivi.")}</p></div><div class="family-banner-actions">${ready ? '<button data-family-refresh aria-label="Aggiorna bacheca e spesa">' + icon("refresh") + "</button><button data-family-logout>Esci</button>" : '<button class="soft" data-family-login>Accedi con Google</button>'}</div></div>`}${info.conflicts.length ? `<button class="family-conflict" data-family-conflicts>${icon("flag")} ${info.conflicts.length} ${info.conflicts.length === 1 ? "modifica da confrontare" : "modifiche da confrontare"} \xB7 Risolvi</button>` : ""}${model.familyUndo ? '<div class="family-undo" role="status">Voce rimossa <button data-family-undo>Annulla rimozione</button><button data-family-dismiss aria-label="Chiudi avviso rimozione">' + icon("close") + "</button></div>" : ""}`;
+  return `${quiet && ready2 ? info.error || info.pending || info.phase !== "ready" ? `<p class="small muted" role="status">${esc(info.error || labels[info.phase] || "Modifiche in attesa")}${info.pending ? " \xB7 " + info.pending + " modifiche in attesa" : ""}</p>` : "" : `<div class="family-banner ${ready2 ? "connected" : ""}"><span class="family-symbol">${icon("home")}</span><div><strong>${labels[info.phase] ?? "Spazio Famiglia"}</strong><p>${ready2 ? `${esc(model.state.names[info.owner] ?? "Famiglia")} \xB7 ${info.pending ? info.pending + " modifiche in attesa" : "Spazio privato condiviso"}${info.error ? " \xB7 " + esc(info.error) : ""}` : esc(info.error || "Accedi con Google per condividere note e lista della spesa tra i vostri dispositivi.")}</p></div><div class="family-banner-actions">${ready2 ? '<button data-family-refresh aria-label="Aggiorna bacheca e spesa">' + icon("refresh") + "</button><button data-family-logout>Esci</button>" : '<button class="soft" data-family-login>Accedi con Google</button>'}</div></div>`}${info.conflicts.length ? `<button class="family-conflict" data-family-conflicts>${icon("flag")} ${info.conflicts.length} ${info.conflicts.length === 1 ? "modifica da confrontare" : "modifiche da confrontare"} \xB7 Risolvi</button>` : ""}${model.familyUndo ? '<div class="family-undo" role="status">Voce rimossa <button data-family-undo>Annulla rimozione</button><button data-family-dismiss aria-label="Chiudi avviso rimozione">' + icon("close") + "</button></div>" : ""}`;
 }
 
 // src/features/board/view.js
@@ -2115,15 +2286,40 @@ function rememberCalendarView(value) {
 }
 
 // src/services/google-session.js
+var restoring = null;
+var lastRestore = 0;
+async function restoreGoogleSession() {
+  if (!family_exports.familyReady() || !model.state.calendarId || shared() || !navigator.onLine) return;
+  if (restoring) return restoring;
+  if (Date.now() - lastRestore < 45e3) return;
+  lastRestore = Date.now();
+  restoring = (async () => {
+    try {
+      if (await restore2()) await finishGoogleSignIn();
+    } catch (error) {
+      model.syncError = error.message;
+      render();
+    }
+  })().finally(() => {
+    restoring = null;
+  });
+  return restoring;
+}
 async function rememberAccountOwner(calendars2) {
   const primary = calendars2.find((c) => c.primary);
   if (!primary) return;
   const account = primary.id, known = model.state.accountOwners?.[account], hint = normalize(`${primary.summary ?? ""} ${account.split("@")[0]}`).replace(/[^a-z]/g, "");
+  if (model.state.currentAccount && model.state.currentAccount !== account) {
+    model.remote = [];
+    model.lastSuccessfulSync = 0;
+    ++model.requestNumber;
+  }
   const matches2 = [1, 2].filter((i) => {
     const name = normalize(model.state.names[i]).split(/\s+/)[0];
     return name.length >= 3 && hint.includes(name);
   });
-  const currentOwner = [1, 2].includes(known) ? known : matches2.length === 1 ? matches2[0] : await new Promise((resolve, reject) => {
+  const serverOwner = persistent() ? family_exports.familyState().owner : null;
+  const currentOwner = [1, 2].includes(serverOwner) ? serverOwner : [1, 2].includes(known) ? known : matches2.length === 1 ? matches2[0] : await new Promise((resolve, reject) => {
     openModal(
       "Chi sta usando l\u2019agenda?",
       `<p>Associa questo account a una persona. La scelta verr\xE0 ricordata su questo browser.</p>${[1, 2].map((i) => `<button class="calendar-choice" data-account-owner="${i}">${icon("calendar")} ${esc(model.state.names[i])}</button>`).join("")}`,
@@ -2155,6 +2351,9 @@ async function rememberAccountOwner(calendars2) {
 function updateEventSession2() {
   const form = $("#event-form");
   if (!form) return;
+  const destinationHint = $("#event-destination-hint");
+  if (destinationHint)
+    destinationHint.textContent = form.elements.destination.value === "google" ? "L\u2019impegno viene salvato direttamente in Google Calendar. Anche modifiche ed eliminazioni saranno sincronizzate." : "Questo impegno resta solo su questo browser. Scegli Google per averlo anche in Google Calendar.";
   if (form.dataset.autoOwner === "true") form.elements.owner.value = String(defaultOwner());
   const warning = $("#event-session");
   if (!warning) return;
@@ -2184,7 +2383,7 @@ async function finishGoogleSignIn() {
   const previous = calendars2.find((c) => c.id === model.state.calendarId);
   if (!previous) {
     model.calendarSessionReady = false;
-    disconnect("expired");
+    disconnect2("expired");
     render();
     throw Error(
       "Questo account non pu\xF2 modificare il calendario precedente. Accedi con il tuo account abituale o usa Cambia account."
@@ -2204,10 +2403,10 @@ async function finishGoogleSignIn() {
 }
 async function reconnectGoogle(button, selectAccount = false) {
   if (model.reconnecting) return;
-  if (!globalThis.google?.accounts?.oauth2) {
+  if (!globalThis.google?.accounts?.oauth2 || !authorizationPrepared()) {
     button.disabled = true;
     try {
-      await prepareGoogle();
+      await prepareAuthorization();
       toast("Google \xE8 pronto. Premi di nuovo Ricollega Google.");
     } catch (e) {
       toast(e.message);
@@ -2220,7 +2419,7 @@ async function reconnectGoogle(button, selectAccount = false) {
   model.calendarSessionReady = false;
   button.disabled = true;
   try {
-    const authorization = authorize(model.state.clientId, {
+    const authorization = authorize2(model.state.clientId, {
       selectAccount
     });
     await authorization;
@@ -2238,7 +2437,7 @@ function googleDialog() {
   openModal(
     "Il calendario, ovunque",
     [
-      `<p>Gli stessi impegni, sul tablet e sui vostri iPhone. Accedi con il tuo account Google e scegli il calendario <strong>Famiglia</strong>.</p>${shared() ? `<div class="form-hint">Collegato a ${esc(model.state.calendarName)}. ${esc(model.lastRead)}</div><button id="choose-calendar" class="soft">Scegli un altro calendario</button><button id="disconnect">Scollega da questo browser</button>` : '<div class="form-hint">Il collegamento \xE8 pronto. Google ti chieder\xE0 il consenso prima di consentire l\u2019accesso agli eventi.</div>'}<form id="google-form">`,
+      `<p>Gli stessi impegni, sul tablet e sui vostri iPhone. Accedi con il tuo account Google e scegli il calendario <strong>Famiglia</strong>.</p>${shared() ? `<div class="form-hint">Collegato a ${esc(model.state.calendarName)}. ${esc(model.lastRead)}${persistent() ? " \xB7 Rinnovo automatico attivo" : ""}</div><button id="choose-calendar" class="soft">Scegli un altro calendario</button><button id="disconnect">Scollega da questo browser</button>${persistent() ? '<button id="revoke-google" class="soft">Revoca il rinnovo su tutti i dispositivi</button>' : ""}` : '<div class="form-hint">Il collegamento \xE8 pronto. Google ti chieder\xE0 il consenso prima di consentire l\u2019accesso agli eventi.</div>'}<form id="google-form">`,
       '<p class="small muted">L\u2019app richiede l\u2019elenco dei calendari e la gestione degli eventi. Dopo l\u2019accesso scegli il calendario da usare; gli impegni locali non vengono trasferiti automaticamente.</p>',
       '<p id="google-error" class="error" role="alert">',
       "</p>",
@@ -2252,12 +2451,12 @@ function googleDialog() {
       `<code class="config-origin">${esc(location.origin)}</code>`,
       "</details>",
       "</form>",
-      '<p class="small muted">La sessione Google va rinnovata quando scade. Nessuna password o token viene salvato nel browser.</p>'
+      `<p class="small muted">${persistentAvailable() ? "Rinnovo automatico: le credenziali Google vengono custodite cifrate sul server. Usa lo stesso account dello spazio Famiglia." : "La sessione temporanea va rinnovata quando scade. Accedi anche allo spazio Famiglia per abilitare il collegamento persistente."}</p>`
     ].join(""),
     "link"
   );
   const error = $("#google-error"), connect = $("#google-connect");
-  prepareGoogle().then(() => {
+  prepareAuthorization().then(() => {
     connect.disabled = false;
     connect.textContent = "Accedi con Google";
   }).catch((e) => {
@@ -2282,11 +2481,33 @@ function googleDialog() {
     }
     connect.disabled = true;
     error.textContent = "";
-    authorize(clientId).then(() => finishGoogleSignIn()).catch((e) => {
+    authorize2(clientId).then(() => finishGoogleSignIn()).catch((e) => {
       error.textContent = e.message;
     }).finally(() => connect.disabled = false);
   };
   if ($("#choose-calendar")) $("#choose-calendar").onclick = () => void chooseCalendar();
+  if ($("#revoke-google"))
+    $("#revoke-google").onclick = () => {
+      openModal(
+        "Revoca il collegamento Google",
+        '<p>Il rinnovo automatico verr\xE0 disattivato su tutti i dispositivi del tuo account. Google revocher\xE0 il consenso dell\u2019app: sar\xE0 necessario collegarla di nuovo. Gli eventi nel calendario non saranno eliminati.</p><div class="modal-actions"><button data-action="close">Annulla</button><button id="confirm-google-revoke">Revoca collegamento</button></div><p id="revoke-error" class="error" role="alert"></p>',
+        "link"
+      );
+      $("#confirm-google-revoke").onclick = async (event) => {
+        event.target.disabled = true;
+        try {
+          await revoke2();
+          disconnect2();
+          model.calendarSessionReady = false;
+          render();
+          modal.close();
+          toast("Collegamento revocato. Gli eventi sono conservati.");
+        } catch (error2) {
+          if ($("#revoke-error")) $("#revoke-error").textContent = error2.message;
+          event.target.disabled = false;
+        }
+      };
+    };
   if ($("#disconnect"))
     $("#disconnect").onclick = () => {
       try {
@@ -2296,7 +2517,7 @@ function googleDialog() {
           calendarName: ""
         });
         model.calendarSessionReady = false;
-        disconnect();
+        disconnect2();
         model.remote = [];
         ++model.requestNumber;
         model.syncing = false;
@@ -2624,6 +2845,16 @@ function editTemplate(id) {
 }
 
 // src/services/updates.js
+var initialized = false;
+function navigateToUpdate(version, worker) {
+  persistDraft();
+  if (modal.open || model.shoppingDraft.trim()) {
+    toast("Salva o chiudi ci\xF2 che stai scrivendo, poi riapri la nuova versione.");
+    return;
+  }
+  (model.swRegistration?.waiting ?? worker)?.postMessage({ type: "ACTIVATE_UPDATE" });
+  location.replace("./?v=" + version);
+}
 async function publishedAppVersion() {
   if (!navigator.onLine) throw Error("Sei offline.");
   if (model.swRegistration) void model.swRegistration.update().catch(() => {
@@ -2651,14 +2882,7 @@ function showAppUpdate(version, worker = model.swRegistration?.waiting) {
   banner.innerHTML = "<span>Nuova versione v" + version + " disponibile</span><button>Apri la nuova versione</button>";
   document.body.append(banner);
   banner.querySelector("button").onclick = () => {
-    if (modal.open || model.shoppingDraft.trim()) {
-      toast("Salva o chiudi ci\xF2 che stai scrivendo, poi riapri la nuova versione.");
-      return;
-    }
-    (model.swRegistration?.waiting ?? worker)?.postMessage({
-      type: "ACTIVATE_UPDATE"
-    });
-    location.replace("./?v=" + version);
+    navigateToUpdate(version, worker);
   };
 }
 async function offerAppUpdate(worker) {
@@ -2679,11 +2903,9 @@ async function checkAppUpdate() {
       b.textContent = "Apri versione " + version;
       b.disabled = false;
       b.onclick = () => {
-        if (model.shoppingDraft.trim()) {
-          toast("Completa prima il prodotto che stai scrivendo.");
-          return;
-        }
-        location.replace("./?v=" + version);
+        persistDraft();
+        if (modal.open && modal.querySelector("#check-app-update")) modal.close();
+        navigateToUpdate(version);
       };
     } else {
       b.textContent = "App aggiornata \xB7 v" + APP_VERSION;
@@ -2696,23 +2918,59 @@ async function checkAppUpdate() {
   }
 }
 function initializeUpdates() {
+  if (initialized) return;
+  initialized = true;
+  if (!("serviceWorker" in navigator)) {
+    model.pwaStatus = "unsupported";
+    return;
+  }
+  navigator.serviceWorker.addEventListener("message", (event) => {
+    if (!["PWA_INSTALL_FAILED", "PWA_INSTALLED"].includes(event.data?.type)) return;
+    model.pwaStatus = event.data.type === "PWA_INSTALL_FAILED" ? "error" : "ready";
+    model.pwaError = event.data.type === "PWA_INSTALL_FAILED" ? "Installazione offline incompleta. Riprova con una connessione." : "";
+    updatePwaIndicator();
+  });
   if ("serviceWorker" in navigator)
     navigator.serviceWorker.register("./sw.js", {
       updateViaCache: "none"
     }).then((reg) => {
       model.swRegistration = reg;
+      model.pwaStatus = reg.active ? "ready" : "installing";
+      updatePwaIndicator();
       if (reg.waiting) offerAppUpdate(reg.waiting);
       reg.addEventListener("updatefound", () => {
         const worker = reg.installing;
         worker?.addEventListener("statechange", () => {
           if (worker.state === "installed" && navigator.serviceWorker.controller)
             offerAppUpdate(worker);
+          if (worker.state === "activated") {
+            model.pwaStatus = "ready";
+            updatePwaIndicator();
+          }
+          if (worker.state === "redundant" && !reg.active) {
+            model.pwaStatus = "error";
+            model.pwaError = "Installazione offline non completata. Riprova con una connessione.";
+            updatePwaIndicator();
+          }
         });
       });
       void reg.update().catch(() => {
       });
     }).catch(() => {
+      model.pwaStatus = "error";
+      model.pwaError = "Disponibilit\xE0 offline non attiva. Controlla la connessione e riapri l\u2019app.";
+      updatePwaIndicator();
     });
+}
+function updatePwaIndicator() {
+  const node = $("#pwa-status");
+  if (node)
+    node.textContent = model.pwaError || ({
+      ready: "Interfaccia disponibile anche offline",
+      installing: "Preparazione dell\u2019interfaccia offline\u2026",
+      unsupported: "Installazione offline non supportata da questo browser",
+      pending: "Verifica disponibilit\xE0 offline\u2026"
+    }[model.pwaStatus] ?? "Disponibilit\xE0 offline da verificare");
 }
 
 // src/features/settings/view.js
@@ -2755,6 +3013,7 @@ function settingsDialog() {
       "</div>",
       '<div class="settings-item">',
       `<h3>Versione dell\u2019app \xB7 v${APP_VERSION}</h3>`,
+      '<p id="pwa-status" role="status"></p>',
       "<p>Controlla se \xE8 disponibile una nuova versione dell\u2019interfaccia. La freccia in alto aggiorna invece i dati.</p>",
       '<button id="check-app-update">Verifica aggiornamenti dell\u2019app</button>',
       "</div>",
@@ -2780,6 +3039,7 @@ function settingsDialog() {
   bindAppearanceSettings();
   $("#manage-event-templates").onclick = templatesDialog;
   $("#check-app-update").onclick = checkAppUpdate;
+  updatePwaIndicator();
   $("#names-form").onsubmit = (ev) => {
     ev.preventDefault();
     try {
@@ -2941,6 +3201,24 @@ function loadDemo() {
 }
 
 // src/services/sync.js
+var inFlight = null;
+var currentSyncInterval = () => syncInterval({
+  hidden: document.hidden,
+  screensaver: !$("#screensaver").hidden,
+  lastInteraction: model.lastInteraction
+});
+function synchronizationState() {
+  if (!navigator.onLine) return { kind: "offline", text: "Offline \xB7 ultimi dati disponibili" };
+  if (model.syncing) return { kind: "syncing", text: "Sincronizzazione in corso\u2026" };
+  if (model.state.calendarId && !shared())
+    return {
+      kind: sessionStatus() === "expired" ? "expired" : "authorization",
+      text: sessionStatus() === "expired" ? "Sessione Google scaduta \xB7 dati conservati" : "Google da ricollegare \xB7 dati conservati"
+    };
+  if (model.syncError)
+    return { kind: "error", text: "Sincronizzazione in pausa \xB7 " + model.syncError };
+  return shared() ? { kind: "active", text: "Google collegato \xB7 " + model.state.calendarName } : { kind: "local", text: "Dati locali su questo dispositivo" };
+}
 async function refreshManually() {
   if (model.manualRefresh) return;
   if (model.eventDrag || model.moveBusy) {
@@ -2994,6 +3272,27 @@ async function refreshManually() {
 }
 async function refreshGoogle2() {
   if (!shared() || model.eventDrag || model.moveBusy) return;
+  const target = JSON.stringify([
+    model.state.currentAccount,
+    model.state.calendarId,
+    ...range(),
+    revision()
+  ]);
+  if (inFlight) {
+    const previous = inFlight;
+    await previous.task;
+    if (previous.target !== target && shared()) return refreshGoogle2();
+    return;
+  }
+  const task = readGoogle(target);
+  inFlight = { target, task };
+  try {
+    await task;
+  } finally {
+    if (inFlight?.task === task) inFlight = null;
+  }
+}
+async function readGoogle(target) {
   const id = ++model.requestNumber, [from, to] = range(), calendarId = model.state.calendarId;
   let changed = false;
   model.syncing = true;
@@ -3002,15 +3301,25 @@ async function refreshGoogle2() {
   try {
     const items = await events(calendarId, from, to);
     if (id !== model.requestNumber || calendarId !== model.state.calendarId) return;
+    if (target !== JSON.stringify([
+      model.state.currentAccount,
+      model.state.calendarId,
+      ...range(),
+      revision()
+    ]))
+      return;
     changed = JSON.stringify(items) !== JSON.stringify(model.remote);
     model.remote = items;
     model.autoSyncFailures = 0;
-    model.nextAutoSync = Date.now() + SYNC_INTERVAL;
+    model.lastSuccessfulSync = Date.now();
+    model.syncRetrying = false;
+    model.nextAutoSync = Date.now() + currentSyncInterval();
   } catch (e) {
     if (id === model.requestNumber) {
       const firstFailure = !model.autoSyncFailures;
       model.autoSyncFailures++;
-      model.nextAutoSync = Date.now() + Math.min(3e5, SYNC_INTERVAL * 2 ** Math.min(model.autoSyncFailures, 6)) + Math.random() * 1e3;
+      model.syncRetrying = true;
+      model.nextAutoSync = Date.now() + retryDelay(model.autoSyncFailures, e.retryAfter);
       model.syncError = e.message;
       if (firstFailure) toast(e.message);
     }
@@ -3024,6 +3333,13 @@ async function refreshGoogle2() {
   }
 }
 function updateStatus() {
+  const status = synchronizationState();
+  const indicator = document.querySelector("[data-calendar-status]");
+  if (indicator) {
+    indicator.textContent = status.text;
+    indicator.dataset.status = status.kind;
+    indicator.title = model.lastSuccessfulSync ? "Ultima sincronizzazione riuscita: " + new Date(model.lastSuccessfulSync).toLocaleTimeString("it-IT") : status.text;
+  }
   if ($("#sync-status"))
     $("#sync-status").textContent = model.syncing ? "Aggiornamento\u2026" : model.syncError || model.lastRead || (shared() ? "La tua settimana, a colpo d\u2019occhio" : "Calendario locale");
 }
@@ -3417,7 +3733,10 @@ function bindWeekTimeline() {
       let targetDay = null, settleTimer;
       const align = () => {
         const track = shell.querySelector(`[data-track="${model.selected}"]`);
-        if (track && mobile()) shell.scrollLeft = track.offsetLeft - 52;
+        if (track && mobile()) {
+          const left = track.offsetLeft - 52;
+          if (Math.abs(shell.scrollLeft - left) > 1) shell.scrollLeft = left;
+        }
       };
       const resize = () => {
         if (shell.hidden || !shell.clientWidth) return;
@@ -3442,10 +3761,12 @@ function bindWeekTimeline() {
       const settled = () => {
         clearTimeout(settleTimer);
         targetDay = null;
+        if (!model.eventDrag?.active) align();
       };
       shell.onscroll = () => {
         model.weekScrollTop = shell.scrollTop;
         if (model.eventDrag?.active) readDay();
+        else if (!targetDay) align();
         clearTimeout(settleTimer);
         settleTimer = setTimeout(settled, 140);
       };
@@ -3591,7 +3912,7 @@ function render2(direction = 0) {
   const previousShell = $(".week-shell");
   if (previousShell && !previousShell.hidden) model.weekScrollTop = previousShell.scrollTop;
   model.weekObserver?.disconnect();
-  const connected2 = shared();
+  const connected3 = shared();
   app.innerHTML = [
     '<header class="topbar compact-topbar">',
     '<h1 class="app-section-title">',
@@ -3604,7 +3925,7 @@ function render2(direction = 0) {
     "</h1>",
     '<span class="compact-brand">Agenda di casa</span>',
     '<div class="top-actions">',
-    `<button aria-label="${connected2 ? "Calendario Google: " + esc(model.state.calendarName) : needsReconnect() ? "Ricollega Google" : "Collega Google"}" title="${connected2 ? "Google collegato \xB7 " + esc(model.state.calendarName) : needsReconnect() ? "Ricollega Google" : "Collega Google"}" class="google-state ${connected2 ? "connected" : needsReconnect() ? "session-paused" : ""}" data-action="${needsReconnect() ? "reconnect" : "google"}">${icon("link")}</button>`,
+    `<button aria-label="${connected3 ? "Calendario Google: " + esc(model.state.calendarName) : needsReconnect() ? "Ricollega Google" : "Collega Google"}" title="${connected3 ? "Google collegato \xB7 " + esc(model.state.calendarName) : needsReconnect() ? "Ricollega Google" : "Collega Google"}" class="google-state ${connected3 ? "connected" : needsReconnect() ? "session-paused" : ""}" data-action="${needsReconnect() ? "reconnect" : "google"}">${icon("link")}</button>`,
     `<button class="icon-only ${model.manualRefresh ? "is-refreshing" : ""}" ${model.manualRefresh ? 'disabled aria-busy="true"' : ""} data-action="refresh" aria-label="${["board", "shopping"].includes(model.view) ? "Aggiorna bacheca e spesa" : "Aggiorna calendario"}" title="Aggiorna">${icon("refresh")}</button>`,
     `<button class="icon-only" data-action="settings" aria-label="Impostazioni" title="Impostazioni">${icon("settings")}</button>`,
     "</div>",
@@ -3612,8 +3933,10 @@ function render2(direction = 0) {
  ${model.refreshResult ? `<div class="refresh-feedback ${model.refreshResult.error ? "refresh-failed" : ""}" role="status">${icon(model.refreshResult.error ? "flag" : "check")}<span>${esc(model.refreshResult.text)}</span></div>` : model.manualRefresh ? '<div class="refresh-feedback" role="status">Aggiornamento in corso\u2026</div>' : ""}
  ${model.storageError ? `<p class="error" role="alert">${esc(model.storageError)}</p>` : ""}
  ${model.view === "board" ? boardHTML() : model.view === "shopping" ? shoppingHTML() : model.view === "deadlines" ? deadlinesHTML() : calendarHTML()}
- ${["board", "shopping"].includes(model.view) ? `<footer class="footer"><span role="status">${family_exports.familyReady() ? "Spazio Famiglia \xB7 " + (family_exports.familyState().pending ? "modifiche in attesa" : "dati condivisi") : "Note locali conservate su questo dispositivo"}</span><span>Privato \xB7 Luca e Michela</span></footer>` : `<footer class="footer ${needsReconnect() ? "session-paused" : ""}"><span role="status">${connected2 ? `Google collegato \xB7 ${esc(model.state.calendarName)}` : needsReconnect() ? `${sessionStatus() === "expired" ? "Sessione Google scaduta" : "Google da ricollegare"} \xB7 aggiornamenti in pausa` : "Google non collegato \xB7 dati su questo browser"}${model.state.entries.some((e) => e.id.startsWith("demo-")) ? " \xB7 Dati dimostrativi" : ""}</span>${needsReconnect() ? '<button class="session-reconnect" data-action="reconnect">Ricollega Google</button>' : '<button data-action="iphone">Guida iPhone</button>'}</footer>`}`
+ ${["board", "shopping"].includes(model.view) ? `<footer class="footer"><span role="status">${family_exports.familyReady() ? "Spazio Famiglia \xB7 " + (family_exports.familyState().pending ? "modifiche in attesa" : "dati condivisi") : "Note locali conservate su questo dispositivo"}</span><span>Privato \xB7 Luca e Michela</span></footer>` : `<footer class="footer ${needsReconnect() ? "session-paused" : ""}"><span role="status">${connected3 ? `Google collegato \xB7 ${esc(model.state.calendarName)}` : needsReconnect() ? `${sessionStatus() === "expired" ? "Sessione Google scaduta" : "Google da ricollegare"} \xB7 aggiornamenti in pausa` : "Google non collegato \xB7 dati su questo browser"}${model.state.entries.some((e) => e.id.startsWith("demo-")) ? " \xB7 Dati dimostrativi" : ""}</span>${needsReconnect() ? '<button class="session-reconnect" data-action="reconnect">Ricollega Google</button>' : '<button data-action="iphone">Guida iPhone</button>'}</footer>`}`
   ].join("");
+  if (!["board", "shopping"].includes(model.view))
+    app.querySelector('.footer [role="status"]')?.setAttribute("data-calendar-status", "");
   bindActions(app);
   $("#app-menu-toggle").onclick = navigationDialog;
   bindCalendarUI();
@@ -3663,6 +3986,7 @@ function render2(direction = 0) {
   }
   updateNow();
   updateEventSession();
+  updateStatus();
 }
 
 // src/features/screensaver/view.js
@@ -3894,8 +4218,7 @@ function editEvent2(original = null, day = model.selected, start = 540, series =
       '<button type="button" class="soft" data-action="reconnect">Ricollega Google</button>',
       '<button type="button" data-action="reconnect-account">Cambia account</button>',
       "</div>",
-      `</div>
- <p class="small muted">${isRemote ? "Le modifiche agli eventi Google saranno visibili sui dispositivi collegati." : "Gli eventi locali restano in questo browser. Non vengono caricati automaticamente su Google."}</p>`,
+      '</div><p id="event-destination-hint" class="small muted"></p>',
       '<p id="draft-status" class="small muted" role="status">Le modifiche vengono conservate come bozza su questo browser.</p>',
       '<p id="form-error" class="error" role="alert">',
       "</p>",
@@ -4611,6 +4934,11 @@ function initializeState() {
   model.refreshResult = null;
   model.refreshFeedbackTimer = void 0;
   model.swRegistration = void 0;
+  model.lastInteraction = Date.now();
+  model.lastSuccessfulSync = 0;
+  model.syncRetrying = false;
+  model.pwaStatus = "pending";
+  model.pwaError = "";
 }
 
 // src/services/reminders.js
@@ -4633,7 +4961,20 @@ function checkLocalReminders() {
 }
 
 // src/application/lifecycle.js
+var initialized2 = false;
 function initializeLifecycle() {
+  if (initialized2) return;
+  initialized2 = true;
+  const activity = () => {
+    model.lastInteraction = Date.now();
+    if (!model.syncRetrying && model.lastSuccessfulSync)
+      model.nextAutoSync = Math.min(
+        model.nextAutoSync,
+        model.lastSuccessfulSync + currentSyncInterval()
+      );
+  };
+  for (const event of ["pointerdown", "keydown", "wheel", "input"])
+    document.addEventListener(event, activity, { passive: true });
   window.addEventListener("pagehide", persistDraft);
   document.addEventListener(
     "pointerdown",
@@ -4651,6 +4992,7 @@ function initializeLifecycle() {
     if (!document.hidden) {
       updateNow();
       if (shared()) void refreshGoogle();
+      else void restoreGoogleSession();
     }
   });
   setInterval(() => {
@@ -4660,15 +5002,29 @@ function initializeLifecycle() {
   setInterval(() => {
     if (!document.hidden) checkLocalReminders();
     if (!document.hidden && model.sessionStamp !== sessionKey()) render();
+    if (!model.syncRetrying && model.lastSuccessfulSync)
+      model.nextAutoSync = model.lastSuccessfulSync + currentSyncInterval();
     if (!document.hidden && navigator.onLine && !modal.open && !model.eventDrag && !model.moveBusy && !model.syncing && shared() && Date.now() >= model.nextAutoSync)
       void refreshGoogle();
   }, 1e3);
   window.addEventListener("online", () => {
     model.nextAutoSync = 0;
     if (!document.hidden && !model.syncing && shared()) void refreshGoogle();
+    else if (!document.hidden) void restoreGoogleSession();
+  });
+  window.addEventListener("offline", () => {
+    updateStatus();
   });
   void family_exports.startFamily((info) => {
-    if (!connected() && [1, 2].includes(info.owner) && model.state.currentOwner !== info.owner) {
+    if (persistent() && !connected2()) {
+      disconnect2();
+      model.calendarSessionReady = false;
+      model.remote = [];
+      ++model.requestNumber;
+      render();
+    }
+    if (info.phase === "ready") void restoreGoogleSession();
+    if (!connected2() && [1, 2].includes(info.owner) && model.state.currentOwner !== info.owner) {
       try {
         commit({
           ...model.state,
