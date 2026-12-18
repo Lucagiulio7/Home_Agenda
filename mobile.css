@@ -461,6 +461,15 @@ html {
   }
 }
 
+/* Keep timed content in stable paint layers during native touch inertia. */
+@media (hover: none) and (pointer: coarse) {
+  .week-shell .day-track,
+  .week-shell .time-axis {
+    transform: translateZ(0);
+    backface-visibility: hidden;
+  }
+}
+
 /* A single compact app bar; sections live in an overlay drawer. */
 .topbar.compact-topbar {
   min-height: 52px;

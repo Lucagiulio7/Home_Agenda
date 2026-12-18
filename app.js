@@ -645,7 +645,7 @@ var TEMPLATE_KEY = "agenda.casa.templates.v1";
 var VIEW_KEY = "agenda.casa.view.v1";
 var CALENDAR_VIEWS = ["week", "month", "agenda"];
 var GOOGLE_CLIENT_ID = "832418082364-7ssjmmsmv00hr4gjrpu7uqsp9brtojnf.apps.googleusercontent.com";
-var APP_VERSION = 33;
+var APP_VERSION = 34;
 var SYNC_INTERVALS = Object.freeze({ active: 15e3, idle: 45e3, screensaver: 9e4 });
 var SYNC_ACTIVE_WINDOW = 6e4;
 
@@ -814,7 +814,7 @@ function retryAfterMilliseconds(value, now = Date.now()) {
 // src/services/family.js
 var family_exports = {};
 __reExport(family_exports, client_star);
-import * as client_star from "./family.js?v=33";
+import * as client_star from "./family.js?v=34";
 
 // src/services/google-server.js
 var activeUser = null;
@@ -3750,7 +3750,8 @@ function bindWeekTimeline() {
       headingViewport.append(header);
       frame.prepend(headingViewport);
       const syncHeading = () => {
-        headingViewport.scrollLeft = shell.scrollLeft;
+        if (headingViewport.scrollLeft !== shell.scrollLeft)
+          headingViewport.scrollLeft = shell.scrollLeft;
       };
       const mobile = () => matchMedia("(max-width:650px)").matches;
       let targetDay = null, settleTimer;
@@ -3793,11 +3794,15 @@ function bindWeekTimeline() {
         targetDay = null;
         if (!model.eventDrag?.active) align();
       };
+      let lastScrollLeft = shell.scrollLeft;
       shell.onscroll = () => {
         model.weekScrollTop = shell.scrollTop;
-        if (model.eventDrag?.active) readDay();
-        else if (!targetDay) align();
-        syncHeading();
+        if (shell.scrollLeft !== lastScrollLeft) {
+          if (model.eventDrag?.active) readDay();
+          else if (!targetDay) align();
+          syncHeading();
+          lastScrollLeft = shell.scrollLeft;
+        }
         clearTimeout(settleTimer);
         settleTimer = setTimeout(settled, 140);
       };
