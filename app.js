@@ -645,7 +645,7 @@ var TEMPLATE_KEY = "agenda.casa.templates.v1";
 var VIEW_KEY = "agenda.casa.view.v1";
 var CALENDAR_VIEWS = ["week", "month", "agenda"];
 var GOOGLE_CLIENT_ID = "832418082364-7ssjmmsmv00hr4gjrpu7uqsp9brtojnf.apps.googleusercontent.com";
-var APP_VERSION = 32;
+var APP_VERSION = 33;
 var SYNC_INTERVALS = Object.freeze({ active: 15e3, idle: 45e3, screensaver: 9e4 });
 var SYNC_ACTIVE_WINDOW = 6e4;
 
@@ -814,7 +814,7 @@ function retryAfterMilliseconds(value, now = Date.now()) {
 // src/services/family.js
 var family_exports = {};
 __reExport(family_exports, client_star);
-import * as client_star from "./family.js?v=32";
+import * as client_star from "./family.js?v=33";
 
 // src/services/google-server.js
 var activeUser = null;
@@ -1620,6 +1620,7 @@ function renderResults() {
   }
   container.hidden = !model.query;
   $("#calendar-content").hidden = !!model.query;
+  if (shell.closest(".week-frame")) shell.closest(".week-frame").hidden = !!model.query;
   if (!model.query) return;
   const [from, to] = range(), results = [];
   for (let d = from; d < to; d = addDays(d, 1)) for (const e of itemsFor(d)) results.push(e);
@@ -2035,12 +2036,13 @@ function canMoveEvent(e) {
 
 // src/features/calendar/week.js
 function currentTimeTop(shell) {
-  const header = shell.querySelector(".week-header").offsetHeight;
+  const header = weekHeader(shell).offsetHeight;
   return Math.max(
     0,
     ((/* @__PURE__ */ new Date()).getHours() * 60 + (/* @__PURE__ */ new Date()).getMinutes()) / 60 * 64 - (shell.clientHeight - header) / 2
   );
 }
+var weekHeader = (shell) => shell.closest(".week-frame")?.querySelector(".week-header") ?? shell.querySelector(".week-header");
 function weekHTML(start) {
   const days = Array.from(
     {
@@ -2247,7 +2249,7 @@ function calendarHTML() {
  ${!model.state.entries.length && !model.remote.length ? `<section class="welcome"><div><h3>Facciamo spazio ai vostri programmi.</h3><p>Aggiungi il primo impegno o collega il calendario Google condiviso.</p></div>${actionButton("Prova un esempio", "demo", "calendar", "soft")}</section>` : ""}
  ${model.view === "week" ? mobileWeekHTML(start) : ""}<div id="search-results" class="content-scroll" ${model.query ? "" : "hidden"}>`,
     "</div>",
-    `<div id="calendar-content" tabindex="0" aria-label="${model.view === "month" ? "Calendario mensile" : model.view === "agenda" ? "Agenda dei prossimi 30 giorni" : "Agenda settimanale: scorri per esplorare gli orari"}" class="${model.view === "month" ? "month-shell" : model.view === "agenda" ? "agenda-shell" : "week-shell"}" ${model.view === "agenda" ? `data-agenda-key="${esc([model.selected, model.owner, model.category, model.query].join("|"))}"` : ""} ${model.query ? "hidden" : ""}>${model.view === "month" ? monthHTML() : model.view === "agenda" ? agendaHTML() : weekHTML(start)}</div>`
+    `${model.view === "week" ? `<div class="week-frame" ${model.query ? "hidden" : ""}>` : ""}<div id="calendar-content" tabindex="0" aria-label="${model.view === "month" ? "Calendario mensile" : model.view === "agenda" ? "Agenda dei prossimi 30 giorni" : "Agenda settimanale: scorri per esplorare gli orari"}" class="${model.view === "month" ? "month-shell" : model.view === "agenda" ? "agenda-shell" : "week-shell"}" ${model.view === "agenda" ? `data-agenda-key="${esc([model.selected, model.owner, model.category, model.query].join("|"))}"` : ""} ${model.query ? "hidden" : ""}>${model.view === "month" ? monthHTML() : model.view === "agenda" ? agendaHTML() : weekHTML(start)}</div>${model.view === "week" ? "</div>" : ""}`
   ].join("");
 }
 
@@ -3737,6 +3739,19 @@ function bindWeekTimeline() {
     requestAnimationFrame(() => {
       const shell = weekShell;
       if (!shell.isConnected || shell.hidden) return;
+      const frame = shell.closest(".week-frame");
+      const header = weekHeader(shell);
+      const headingViewport = document.createElement("div");
+      headingViewport.className = "week-heading-viewport";
+      const headingSpace = document.createElement("div");
+      headingSpace.className = "week-heading-space";
+      headingSpace.setAttribute("aria-hidden", "true");
+      header.before(headingSpace);
+      headingViewport.append(header);
+      frame.prepend(headingViewport);
+      const syncHeading = () => {
+        headingViewport.scrollLeft = shell.scrollLeft;
+      };
       const mobile = () => matchMedia("(max-width:650px)").matches;
       let targetDay = null, settleTimer;
       const align = () => {
@@ -3745,14 +3760,21 @@ function bindWeekTimeline() {
           const left = track.offsetLeft - 52;
           if (Math.abs(shell.scrollLeft - left) > 1) shell.scrollLeft = left;
         }
+        syncHeading();
       };
       const resize = () => {
         if (shell.hidden || !shell.clientWidth) return;
         const width = Math.max(200, shell.clientWidth - 52), oldWidth = shell.style.getPropertyValue("--day-width");
-        if (oldWidth === width + "px") return;
-        shell.style.setProperty("--day-width", width + "px");
-        targetDay = null;
-        align();
+        if (oldWidth !== width + "px") {
+          shell.style.setProperty("--day-width", width + "px");
+          frame.style.setProperty("--day-width", width + "px");
+          targetDay = null;
+          align();
+        }
+        headingViewport.style.width = shell.clientWidth + "px";
+        header.style.width = shell.querySelector(".week-body").offsetWidth + "px";
+        headingSpace.style.height = header.offsetHeight + "px";
+        syncHeading();
       };
       resize();
       shell.scrollTop = model.centerTimeline || model.weekScrollTop === void 0 ? currentTimeTop(shell) : model.weekScrollTop;
@@ -3775,6 +3797,7 @@ function bindWeekTimeline() {
         model.weekScrollTop = shell.scrollTop;
         if (model.eventDrag?.active) readDay();
         else if (!targetDay) align();
+        syncHeading();
         clearTimeout(settleTimer);
         settleTimer = setTimeout(settled, 140);
       };
@@ -3896,6 +3919,7 @@ function bindWeekTimeline() {
       };
       model.weekObserver = new ResizeObserver(resize);
       model.weekObserver.observe(shell);
+      model.weekObserver.observe(header);
       model.centerTimeline = false;
     });
 }
@@ -4707,7 +4731,7 @@ function bindEventDrag2(button) {
 function drawEventDrag() {
   const d = model.eventDrag;
   if (!d?.active) return;
-  const shellRect = d.shell.getBoundingClientRect(), header = d.shell.querySelector(".week-header").getBoundingClientRect(), tracks = [...d.shell.querySelectorAll("[data-track]")];
+  const shellRect = d.shell.getBoundingClientRect(), header = weekHeader(d.shell).getBoundingClientRect(), tracks = [...d.shell.querySelectorAll("[data-track]")];
   const track = tracks.find((t) => {
     const r = t.getBoundingClientRect();
     return (d.mode !== "resize" || t.dataset.track === d.fromDay) && d.x >= Math.max(r.left, shellRect.left + 52) && d.x < Math.min(r.right, shellRect.right);
@@ -4744,7 +4768,7 @@ function drawEventDrag() {
 function dragFrame() {
   const d = model.eventDrag;
   if (!d?.active) return;
-  const r = d.shell.getBoundingClientRect(), header = d.shell.querySelector(".week-header").getBoundingClientRect();
+  const r = d.shell.getBoundingClientRect(), header = weekHeader(d.shell).getBoundingClientRect();
   if (d.y > header.bottom && d.y < header.bottom + 36) d.shell.scrollTop -= 8;
   else if (d.y > r.bottom - 36 && d.y < r.bottom + 20) d.shell.scrollTop += 8;
   const edge = d.mode === "resize" ? 0 : d.x < r.left + 76 ? -1 : d.x > r.right - 22 ? 1 : 0;

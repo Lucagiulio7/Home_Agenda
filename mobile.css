@@ -331,7 +331,13 @@ html {
   dialog {
     border-radius: 23px 23px 10px 10px;
   }
-  .week-shell .week-header,
+  .week-frame {
+    border-radius: 15px;
+  }
+  .week-heading-viewport {
+    border-radius: 14px 14px 0 0;
+  }
+  .week-frame .week-header,
   .week-shell .week-body {
     grid-template-columns: 52px repeat(7, var(--day-width, 260px));
     min-width: 0;

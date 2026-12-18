@@ -1,25 +1,25 @@
 // Cache only public same-origin build outputs, never authenticated API responses.
-const VERSION = '32';
+const VERSION = '33';
 const PREFIX = 'agenda-casa-' + encodeURIComponent(self.registration.scope) + '-';
 const SHELL_CACHE = PREFIX + 'shell-v' + VERSION;
 const STATIC_CACHE = PREFIX + 'static-v' + VERSION;
 const SHELL_ASSETS = [
   './index.html',
-  './style.css?v=32',
-  './mobile.css?v=32',
-  './app.js?v=32',
-  './family.js?v=32',
+  './style.css?v=33',
+  './mobile.css?v=33',
+  './app.js?v=33',
+  './family.js?v=33',
 ];
 const STATIC_ASSETS = [
-  './app-icon.svg?v=32',
-  './icon-192.png?v=32',
-  './icon-512.png?v=32',
-  './manifest.webmanifest?v=32',
-  './core.js?v=32',
-  './icons.js?v=32',
-  './templates.js?v=32',
-  './activities.js?v=32',
-  './google.js?v=32',
+  './app-icon.svg?v=33',
+  './icon-192.png?v=33',
+  './icon-512.png?v=33',
+  './manifest.webmanifest?v=33',
+  './core.js?v=33',
+  './icons.js?v=33',
+  './templates.js?v=33',
+  './activities.js?v=33',
+  './google.js?v=33',
 ];
 const ASSETS = [...SHELL_ASSETS, ...STATIC_ASSETS];
 const absolute = (path) => new URL(path, self.registration.scope).href;
