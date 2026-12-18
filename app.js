@@ -13,6 +13,196 @@ var __copyProps = (to, from, except, desc) => {
 };
 var __reExport = (target, mod, secondTarget) => (__copyProps(target, mod, "default"), secondTarget && __copyProps(secondTarget, mod, "default"));
 
+// src/config/app-themes.js
+var APP_THEME_KEY = "agenda.casa.theme.v1";
+var palette = (id, name, bg, surface, panel, ink, muted, line, accent, primary, hover, highlight) => ({
+  id,
+  name,
+  colors: {
+    bg,
+    surface,
+    panel,
+    ink,
+    muted,
+    line,
+    accent,
+    primary,
+    "primary-hover": hover,
+    highlight
+  }
+});
+var appThemes = Object.freeze([
+  palette(
+    "viola",
+    "Notte viola",
+    "#17141f",
+    "#211d2b",
+    "#292333",
+    "#f3efff",
+    "#b7b0c9",
+    "#3a3248",
+    "#c4b5ff",
+    "#7450df",
+    "#8059e7",
+    "#302942"
+  ),
+  palette(
+    "menta",
+    "Grafite e menta",
+    "#111917",
+    "#1a2521",
+    "#24342c",
+    "#eff7f3",
+    "#a8beb2",
+    "#354a40",
+    "#b9e9cf",
+    "#326a50",
+    "#3b785b",
+    "#263d32"
+  ),
+  palette(
+    "oceano",
+    "Blu oceano",
+    "#111a28",
+    "#19273a",
+    "#21334a",
+    "#edf4ff",
+    "#a9bdd5",
+    "#33475e",
+    "#9bc5ff",
+    "#285d9e",
+    "#326fb8",
+    "#233d5b"
+  ),
+  palette(
+    "petrolio",
+    "Petrolio",
+    "#101c20",
+    "#192a30",
+    "#223a40",
+    "#edf8f8",
+    "#a4bfc3",
+    "#355158",
+    "#91d9df",
+    "#246b75",
+    "#2b7b86",
+    "#23434a"
+  ),
+  palette(
+    "bosco",
+    "Verde bosco",
+    "#151c16",
+    "#202c22",
+    "#2b3b2c",
+    "#f0f6ed",
+    "#b4c4ae",
+    "#41543d",
+    "#bdd99d",
+    "#4c6b36",
+    "#587b3e",
+    "#33462c"
+  ),
+  palette(
+    "ambra",
+    "Ambra",
+    "#201b13",
+    "#2c251b",
+    "#3a3021",
+    "#fff6e8",
+    "#cbbb9d",
+    "#554730",
+    "#f1d58a",
+    "#835b24",
+    "#95682b",
+    "#463821"
+  ),
+  palette(
+    "terracotta",
+    "Terracotta",
+    "#211714",
+    "#30221d",
+    "#402d26",
+    "#fff2eb",
+    "#d2b5a9",
+    "#5a4035",
+    "#efb199",
+    "#975236",
+    "#a96041",
+    "#4c3025"
+  ),
+  palette(
+    "rosa",
+    "Rosa cipria",
+    "#21171e",
+    "#30212c",
+    "#3e2b38",
+    "#fff1f8",
+    "#cfb1c3",
+    "#563c4c",
+    "#efb3d2",
+    "#915477",
+    "#a15e85",
+    "#492f40"
+  ),
+  palette(
+    "rubino",
+    "Rubino",
+    "#211519",
+    "#302027",
+    "#402a32",
+    "#fff1f3",
+    "#d1b1b9",
+    "#5a3c45",
+    "#f4a8ba",
+    "#9b435c",
+    "#ae4c67",
+    "#4c2b36"
+  ),
+  palette(
+    "grafite",
+    "Grafite",
+    "#16181c",
+    "#22252b",
+    "#2e323a",
+    "#f1f3f7",
+    "#b4bac5",
+    "#434954",
+    "#ccd5e5",
+    "#596477",
+    "#68758b",
+    "#353d49"
+  )
+]);
+var appTheme = (id) => appThemes.find((theme) => theme.id === id) ?? appThemes[0];
+
+// src/services/app-theme.js
+var selected = appThemes[0];
+function apply(theme) {
+  selected = theme;
+  const root = document.documentElement;
+  root.dataset.appTheme = theme.id;
+  for (const [key, value] of Object.entries(theme.colors))
+    root.style.setProperty("--" + key, value);
+  root.style.colorScheme = "dark";
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme.colors.bg);
+}
+function initializeAppTheme() {
+  let saved;
+  try {
+    saved = localStorage.getItem(APP_THEME_KEY);
+  } catch {
+  }
+  apply(appTheme(saved));
+}
+var currentAppTheme = () => selected;
+function chooseAppTheme(id) {
+  const theme = appThemes.find((item) => item.id === id);
+  if (!theme) throw Error("Scegli una delle palette disponibili.");
+  localStorage.setItem(APP_THEME_KEY, id);
+  apply(theme);
+  return theme;
+}
+
 // src/application/commands.js
 var handlers;
 function configureCommands(value) {
@@ -645,7 +835,7 @@ var TEMPLATE_KEY = "agenda.casa.templates.v1";
 var VIEW_KEY = "agenda.casa.view.v1";
 var CALENDAR_VIEWS = ["week", "month", "agenda"];
 var GOOGLE_CLIENT_ID = "832418082364-7ssjmmsmv00hr4gjrpu7uqsp9brtojnf.apps.googleusercontent.com";
-var APP_VERSION = 35;
+var APP_VERSION = 36;
 var SYNC_INTERVALS = Object.freeze({ active: 15e3, idle: 45e3, screensaver: 9e4 });
 var SYNC_ACTIVE_WINDOW = 6e4;
 
@@ -814,7 +1004,7 @@ function retryAfterMilliseconds(value, now = Date.now()) {
 // src/services/family.js
 var family_exports = {};
 __reExport(family_exports, client_star);
-import * as client_star from "./family.js?v=35";
+import * as client_star from "./family.js?v=36";
 
 // src/services/google-server.js
 var activeUser = null;
@@ -2602,6 +2792,40 @@ function iphoneDialog() {
   );
 }
 
+// src/features/settings/themes.js
+function themeSettingsHTML() {
+  const selected2 = currentAppTheme();
+  return `<section class="settings-item app-theme-settings">
+    <h3>Colori dell\u2019app</h3>
+    <p>Dieci palette scure coordinate. Tocca un colore: sfondi e comandi cambiano subito, mentre i colori degli impegni restano riconoscibili.</p>
+    <fieldset class="app-theme-picker"><legend class="theme-sr-only">Scegli la palette dell\u2019app</legend>
+    ${appThemes.map(
+    (theme) => `<label class="app-theme-option" style="--sample-bg:${theme.colors.bg};--sample-surface:${theme.colors.surface};--sample-accent:${theme.colors.accent}">
+      <input type="radio" name="app-theme" value="${theme.id}" ${theme.id === selected2.id ? "checked" : ""}>
+      <span class="theme-sample" aria-hidden="true"><i></i><b></b><em></em><span class="theme-check">${icon("check")}</span></span>
+      <span class="theme-label">${esc(theme.name)}</span>
+    </label>`
+  ).join("")}
+    </fieldset>
+    <p id="app-theme-feedback" class="small muted" role="status">Palette attuale: ${esc(selected2.name)}. La scelta vale per questo dispositivo.</p>
+  </section>`;
+}
+function bindThemeSettings() {
+  const picker = $(".app-theme-picker");
+  if (!picker) return;
+  picker.addEventListener("change", (event) => {
+    if (!event.target.matches('input[name="app-theme"]')) return;
+    try {
+      const theme = chooseAppTheme(event.target.value);
+      $("#app-theme-feedback").textContent = `Palette ${theme.name} salvata su questo dispositivo.`;
+    } catch (error) {
+      for (const radio of picker.querySelectorAll("input"))
+        radio.checked = radio.value === currentAppTheme().id;
+      toast("Non riesco a salvare la palette. " + error.message);
+    }
+  });
+}
+
 // src/features/settings/appearance.js
 function appearanceSettingsHTML() {
   return [
@@ -2993,6 +3217,7 @@ function settingsDialog() {
   openModal(
     "La vostra agenda",
     [
+      themeSettingsHTML(),
       '<form id="names-form">',
       `<div class="form-row">${input("Prima persona", "first", model.state.names[1], "text", 'required maxlength="40"')}${input("Seconda persona", "second", model.state.names[2], "text", 'required maxlength="40"')}</div>`,
       '<button class="soft">Salva nomi</button>',
@@ -3051,6 +3276,7 @@ function settingsDialog() {
     ].join(""),
     "settings"
   );
+  bindThemeSettings();
   bindAppearanceSettings();
   $("#manage-event-templates").onclick = templatesDialog;
   $("#check-app-update").onclick = checkAppUpdate;
@@ -5105,6 +5331,7 @@ configureCommands({
   showScreen: showScreen2,
   bindEventDrag: bindEventDrag2
 });
+initializeAppTheme();
 initializeState();
 initializeModal();
 initializeDrag();
