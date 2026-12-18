@@ -645,7 +645,7 @@ var TEMPLATE_KEY = "agenda.casa.templates.v1";
 var VIEW_KEY = "agenda.casa.view.v1";
 var CALENDAR_VIEWS = ["week", "month", "agenda"];
 var GOOGLE_CLIENT_ID = "832418082364-7ssjmmsmv00hr4gjrpu7uqsp9brtojnf.apps.googleusercontent.com";
-var APP_VERSION = 30;
+var APP_VERSION = 32;
 var SYNC_INTERVALS = Object.freeze({ active: 15e3, idle: 45e3, screensaver: 9e4 });
 var SYNC_ACTIVE_WINDOW = 6e4;
 
@@ -814,7 +814,7 @@ function retryAfterMilliseconds(value, now = Date.now()) {
 // src/services/family.js
 var family_exports = {};
 __reExport(family_exports, client_star);
-import * as client_star from "./family.js?v=30";
+import * as client_star from "./family.js?v=32";
 
 // src/services/google-server.js
 var activeUser = null;
@@ -1104,8 +1104,9 @@ function deleteEvent(calendarId, entry) {
 
 // src/services/session-state.js
 var shared = () => connected2() && model.calendarSessionReady && !!model.state.calendarId;
-var needsReconnect = () => !!model.state.calendarId && !shared();
-var sessionKey = () => shared() ? "active" : model.state.calendarId ? sessionStatus() + "-paused" : "none";
+var restoringSession = () => model.restoringGoogleSession && !shared();
+var needsReconnect = () => !!model.state.calendarId && !shared() && !restoringSession();
+var sessionKey = () => shared() ? "active" : restoringSession() ? "restoring" : model.state.calendarId ? sessionStatus() + "-paused" : "none";
 
 // src/ui/modal.js
 function openModal(title, body, kind = "calendar") {
@@ -2181,6 +2182,8 @@ function agendaHTML() {
 
 // src/features/calendar/view.js
 function calendarHTML() {
+  if (model.restoringGoogleSession && !model.lastSuccessfulSync)
+    return '<section class="welcome" role="status" aria-busy="true"><div><h2>Caricamento impegni\u2026</h2><p>Recupero i tuoi programmi.</p></div></section>';
   const start = monday(model.selected), end = addDays(start, 6);
   const activeTools = Number(model.owner !== "all") + Number(model.category !== "all") + Number(!!model.query.trim());
   const period = model.view === "month" || model.view === "agenda" ? fmt(model.selected, {
@@ -2293,6 +2296,8 @@ async function restoreGoogleSession() {
   if (restoring) return restoring;
   if (Date.now() - lastRestore < 45e3) return;
   lastRestore = Date.now();
+  model.restoringGoogleSession = true;
+  render();
   restoring = (async () => {
     try {
       if (await restore2()) await finishGoogleSignIn();
@@ -2302,6 +2307,8 @@ async function restoreGoogleSession() {
     }
   })().finally(() => {
     restoring = null;
+    model.restoringGoogleSession = false;
+    render();
   });
   return restoring;
 }
@@ -3209,6 +3216,7 @@ var currentSyncInterval = () => syncInterval({
 });
 function synchronizationState() {
   if (!navigator.onLine) return { kind: "offline", text: "Offline \xB7 ultimi dati disponibili" };
+  if (restoringSession()) return { kind: "restoring", text: "Ripristino sessione\u2026" };
   if (model.syncing) return { kind: "syncing", text: "Sincronizzazione in corso\u2026" };
   if (model.state.calendarId && !shared())
     return {
@@ -3913,6 +3921,7 @@ function render2(direction = 0) {
   if (previousShell && !previousShell.hidden) model.weekScrollTop = previousShell.scrollTop;
   model.weekObserver?.disconnect();
   const connected3 = shared();
+  const restoring2 = restoringSession();
   app.innerHTML = [
     '<header class="topbar compact-topbar">',
     '<h1 class="app-section-title">',
@@ -3925,7 +3934,7 @@ function render2(direction = 0) {
     "</h1>",
     '<span class="compact-brand">Agenda di casa</span>',
     '<div class="top-actions">',
-    `<button aria-label="${connected3 ? "Calendario Google: " + esc(model.state.calendarName) : needsReconnect() ? "Ricollega Google" : "Collega Google"}" title="${connected3 ? "Google collegato \xB7 " + esc(model.state.calendarName) : needsReconnect() ? "Ricollega Google" : "Collega Google"}" class="google-state ${connected3 ? "connected" : needsReconnect() ? "session-paused" : ""}" data-action="${needsReconnect() ? "reconnect" : "google"}">${icon("link")}</button>`,
+    `<button aria-label="${restoring2 ? "Ripristino sessione\u2026" : connected3 ? "Calendario Google: " + esc(model.state.calendarName) : needsReconnect() ? "Ricollega Google" : "Collega Google"}" title="${restoring2 ? "Ripristino sessione\u2026" : connected3 ? "Google collegato \xB7 " + esc(model.state.calendarName) : needsReconnect() ? "Ricollega Google" : "Collega Google"}" ${restoring2 ? 'disabled aria-busy="true"' : ""} class="google-state ${connected3 ? "connected" : needsReconnect() ? "session-paused" : ""}" data-action="${needsReconnect() ? "reconnect" : "google"}">${icon("link")}</button>`,
     `<button class="icon-only ${model.manualRefresh ? "is-refreshing" : ""}" ${model.manualRefresh ? 'disabled aria-busy="true"' : ""} data-action="refresh" aria-label="${["board", "shopping"].includes(model.view) ? "Aggiorna bacheca e spesa" : "Aggiorna calendario"}" title="Aggiorna">${icon("refresh")}</button>`,
     `<button class="icon-only" data-action="settings" aria-label="Impostazioni" title="Impostazioni">${icon("settings")}</button>`,
     "</div>",
@@ -3933,7 +3942,7 @@ function render2(direction = 0) {
  ${model.refreshResult ? `<div class="refresh-feedback ${model.refreshResult.error ? "refresh-failed" : ""}" role="status">${icon(model.refreshResult.error ? "flag" : "check")}<span>${esc(model.refreshResult.text)}</span></div>` : model.manualRefresh ? '<div class="refresh-feedback" role="status">Aggiornamento in corso\u2026</div>' : ""}
  ${model.storageError ? `<p class="error" role="alert">${esc(model.storageError)}</p>` : ""}
  ${model.view === "board" ? boardHTML() : model.view === "shopping" ? shoppingHTML() : model.view === "deadlines" ? deadlinesHTML() : calendarHTML()}
- ${["board", "shopping"].includes(model.view) ? `<footer class="footer"><span role="status">${family_exports.familyReady() ? "Spazio Famiglia \xB7 " + (family_exports.familyState().pending ? "modifiche in attesa" : "dati condivisi") : "Note locali conservate su questo dispositivo"}</span><span>Privato \xB7 Luca e Michela</span></footer>` : `<footer class="footer ${needsReconnect() ? "session-paused" : ""}"><span role="status">${connected3 ? `Google collegato \xB7 ${esc(model.state.calendarName)}` : needsReconnect() ? `${sessionStatus() === "expired" ? "Sessione Google scaduta" : "Google da ricollegare"} \xB7 aggiornamenti in pausa` : "Google non collegato \xB7 dati su questo browser"}${model.state.entries.some((e) => e.id.startsWith("demo-")) ? " \xB7 Dati dimostrativi" : ""}</span>${needsReconnect() ? '<button class="session-reconnect" data-action="reconnect">Ricollega Google</button>' : '<button data-action="iphone">Guida iPhone</button>'}</footer>`}`
+ ${["board", "shopping"].includes(model.view) ? `<footer class="footer"><span role="status">${family_exports.familyReady() ? "Spazio Famiglia \xB7 " + (family_exports.familyState().pending ? "modifiche in attesa" : "dati condivisi") : "Note locali conservate su questo dispositivo"}</span><span>Privato \xB7 Luca e Michela</span></footer>` : `<footer class="footer ${needsReconnect() ? "session-paused" : ""}"><span role="status">${restoring2 ? "Ripristino sessione\u2026" : connected3 ? `Google collegato \xB7 ${esc(model.state.calendarName)}` : needsReconnect() ? `${sessionStatus() === "expired" ? "Sessione Google scaduta" : "Google da ricollegare"} \xB7 aggiornamenti in pausa` : "Google non collegato \xB7 dati su questo browser"}${model.state.entries.some((e) => e.id.startsWith("demo-")) ? " \xB7 Dati dimostrativi" : ""}</span>${restoring2 ? "" : needsReconnect() ? '<button class="session-reconnect" data-action="reconnect">Ricollega Google</button>' : '<button data-action="iphone">Guida iPhone</button>'}</footer>`}`
   ].join("");
   if (!["board", "shopping"].includes(model.view))
     app.querySelector('.footer [role="status"]')?.setAttribute("data-calendar-status", "");
@@ -4928,6 +4937,7 @@ function initializeState() {
   model.reconnecting = false;
   model.sessionStamp = "";
   model.calendarSessionReady = false;
+  model.restoringGoogleSession = !!model.state.calendarId && navigator.onLine;
   model.shoppingDraft = "";
   model.familyUndo = null;
   model.manualRefresh = false;
@@ -5013,9 +5023,14 @@ function initializeLifecycle() {
     else if (!document.hidden) void restoreGoogleSession();
   });
   window.addEventListener("offline", () => {
-    updateStatus();
+    model.restoringGoogleSession = false;
+    render();
   });
   void family_exports.startFamily((info) => {
+    if (["signedout", "error", "offline"].includes(info.phase) && model.restoringGoogleSession) {
+      model.restoringGoogleSession = false;
+      render();
+    }
     if (persistent() && !connected2()) {
       disconnect2();
       model.calendarSessionReady = false;
