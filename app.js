@@ -645,7 +645,7 @@ var TEMPLATE_KEY = "agenda.casa.templates.v1";
 var VIEW_KEY = "agenda.casa.view.v1";
 var CALENDAR_VIEWS = ["week", "month", "agenda"];
 var GOOGLE_CLIENT_ID = "832418082364-7ssjmmsmv00hr4gjrpu7uqsp9brtojnf.apps.googleusercontent.com";
-var APP_VERSION = 34;
+var APP_VERSION = 35;
 var SYNC_INTERVALS = Object.freeze({ active: 15e3, idle: 45e3, screensaver: 9e4 });
 var SYNC_ACTIVE_WINDOW = 6e4;
 
@@ -814,7 +814,7 @@ function retryAfterMilliseconds(value, now = Date.now()) {
 // src/services/family.js
 var family_exports = {};
 __reExport(family_exports, client_star);
-import * as client_star from "./family.js?v=34";
+import * as client_star from "./family.js?v=35";
 
 // src/services/google-server.js
 var activeUser = null;
@@ -2053,7 +2053,7 @@ function weekHTML(start) {
   const allDayCount = Math.max(0, ...days.map((d) => itemsFor(d).filter((e) => e.allDay).length));
   return `<div class="week-header"><div class="time-heading">${allDayCount ? "Tutto il<br>giorno" : "Ora"}</div>${days.map((d) => {
     const events2 = itemsFor(d);
-    return `<div class="day-head ${d === today() ? "today" : ""} ${parseDay(d).getDay() % 6 === 0 ? "weekend" : ""}">
+    return `<div data-heading-day="${d}" class="day-head ${d === model.selected ? "is-current-day" : ""} ${d === today() ? "today" : ""} ${parseDay(d).getDay() % 6 === 0 ? "weekend" : ""}">
    <div class="day-caption"><span class="weekday">${d === today() ? "Oggi \xB7 " : ""}${fmt(d, {
       weekday: "short"
     })}</span>${events2.length ? `<span class="day-count">${events2.length} ${events2.length === 1 ? "impegno" : "impegni"}</span>` : ""}</div>
@@ -2070,7 +2070,7 @@ function weekHTML(start) {
     (_, h) => `<span class="hour-label" style="top:${(h + 1) * 64}px">${clock((h + 1) * 60)}</span>`
   ).join("")}<span class="now-label"></span></div>${days.map(
     (d) => `
-  <div class="day-track ${d === today() ? "today" : ""} ${parseDay(d).getDay() % 6 === 0 ? "weekend" : ""}" data-track="${d}" aria-label="${esc(
+  <div class="day-track ${d === model.selected ? "is-current-day" : ""} ${d === today() ? "today" : ""} ${parseDay(d).getDay() % 6 === 0 ? "weekend" : ""}" data-track="${d}" aria-label="${esc(
       fmt(d, {
         weekday: "long",
         day: "numeric",
@@ -2108,6 +2108,12 @@ function mobileWeekHTML(start) {
   ).join("")}</nav>`;
 }
 function updateMobileSelection() {
+  app.querySelectorAll("[data-track], [data-heading-day]").forEach((el) => {
+    el.classList.toggle(
+      "is-current-day",
+      (el.dataset.track ?? el.dataset.headingDay) === model.selected
+    );
+  });
   app.querySelectorAll("[data-mobile-day]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.mobileDay === model.selected)));
 }
 function updateNow() {
@@ -3754,13 +3760,10 @@ function bindWeekTimeline() {
           headingViewport.scrollLeft = shell.scrollLeft;
       };
       const mobile = () => matchMedia("(max-width:650px)").matches;
-      let targetDay = null, settleTimer;
+      let settleTimer;
       const align = () => {
-        const track = shell.querySelector(`[data-track="${model.selected}"]`);
-        if (track && mobile()) {
-          const left = track.offsetLeft - 52;
-          if (Math.abs(shell.scrollLeft - left) > 1) shell.scrollLeft = left;
-        }
+        updateMobileSelection();
+        if (mobile() && shell.scrollLeft !== 0) shell.scrollLeft = 0;
         syncHeading();
       };
       const resize = () => {
@@ -3769,7 +3772,6 @@ function bindWeekTimeline() {
         if (oldWidth !== width + "px") {
           shell.style.setProperty("--day-width", width + "px");
           frame.style.setProperty("--day-width", width + "px");
-          targetDay = null;
           align();
         }
         headingViewport.style.width = shell.clientWidth + "px";
@@ -3780,26 +3782,15 @@ function bindWeekTimeline() {
       resize();
       shell.scrollTop = model.centerTimeline || model.weekScrollTop === void 0 ? currentTimeTop(shell) : model.weekScrollTop;
       model.weekScrollTop = shell.scrollTop;
-      const readDay = () => {
-        if (!shell.isConnected || shell.hidden || !mobile()) return;
-        const days = [...shell.querySelectorAll("[data-track]")], width = Number.parseFloat(shell.style.getPropertyValue("--day-width"));
-        const day = days[Math.max(0, Math.min(6, Math.round(shell.scrollLeft / width)))];
-        if (day) {
-          model.selected = day.dataset.track;
-          updateMobileSelection();
-        }
-      };
       const settled = () => {
         clearTimeout(settleTimer);
-        targetDay = null;
         if (!model.eventDrag?.active) align();
       };
       let lastScrollLeft = shell.scrollLeft;
       shell.onscroll = () => {
         model.weekScrollTop = shell.scrollTop;
         if (shell.scrollLeft !== lastScrollLeft) {
-          if (model.eventDrag?.active) readDay();
-          else if (!targetDay) align();
+          if (!model.eventDrag?.active) align();
           syncHeading();
           lastScrollLeft = shell.scrollLeft;
         }
@@ -3807,34 +3798,9 @@ function bindWeekTimeline() {
         settleTimer = setTimeout(settled, 140);
       };
       shell.addEventListener("scrollend", settled);
-      shell.addEventListener(
-        "pointerdown",
-        () => {
-          targetDay = null;
-        },
-        {
-          passive: true
-        }
-      );
-      shell.addEventListener(
-        "wheel",
-        () => {
-          targetDay = null;
-        },
-        {
-          passive: true
-        }
-      );
       const goToDay = (day) => {
         model.selected = day;
-        targetDay = day;
-        updateMobileSelection();
-        const track = shell.querySelector(`[data-track="${day}"]`);
-        if (track)
-          shell.scrollTo({
-            left: track.offsetLeft - 52,
-            behavior: scrollBehavior()
-          });
+        align();
       };
       let daySwipe = null;
       shell.addEventListener(
@@ -4781,7 +4747,18 @@ function dragFrame() {
     d.edge = edge;
     d.edgeAt = performance.now();
   }
-  if (edge && performance.now() - d.edgeAt > 600) d.shell.scrollLeft += edge * 8;
+  if (edge && performance.now() - d.edgeAt > 600) {
+    if (matchMedia("(max-width:650px)").matches) {
+      const days = [...d.shell.querySelectorAll("[data-track]")];
+      const index = days.findIndex((track) => track.dataset.track === model.selected);
+      const next = days[index + edge];
+      if (next) {
+        model.selected = next.dataset.track;
+        updateMobileSelection();
+      }
+      d.edgeAt = performance.now();
+    } else d.shell.scrollLeft += edge * 8;
+  }
   drawEventDrag();
   d.frame = requestAnimationFrame(dragFrame);
 }

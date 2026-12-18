@@ -339,9 +339,9 @@ html {
   }
   .week-frame .week-header,
   .week-shell .week-body {
-    grid-template-columns: 52px repeat(7, var(--day-width, 260px));
+    grid-template-columns: 52px minmax(0, 1fr);
     min-width: 0;
-    width: calc(52px + 7 * var(--day-width, 260px));
+    width: 100%;
   }
   .week-shell .day-track {
     scroll-snap-align: none;
@@ -461,12 +461,20 @@ html {
   }
 }
 
-/* Keep timed content in stable paint layers during native touch inertia. */
-@media (hover: none) and (pointer: coarse) {
-  .week-shell .day-track,
-  .week-shell .time-axis {
-    transform: translateZ(0);
-    backface-visibility: hidden;
+/* A phone paints one day at the origin of a vertical-only scroll area. */
+@media (max-width: 650px) {
+  .week-frame .day-head,
+  .week-shell .day-track {
+    display: none;
+  }
+  .week-frame .day-head.is-current-day,
+  .week-shell .day-track.is-current-day {
+    display: block;
+  }
+  .week-shell .time-axis,
+  .week-frame .time-heading {
+    position: relative;
+    left: auto;
   }
 }
 
